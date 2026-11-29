@@ -72,8 +72,9 @@ ALLOWLIST: dict[str, set[float]] = {
     "app/core/model_registry/drivers.py": {0.5, 30.0},
     "app/final/fcw_worker/worker.py": {5.0},
     # synthetic 替身的固定分数：仓内无真凭证时的确定性输出（Q82 起）。
+    # 1e-09＝权重比较 epsilon（差值小于它视为未变化），不是业务阈值。
     "app/core/model_registry/synthetic.py": {
-        0.0, 0.04, 0.2, 0.55, 0.62, 0.75, 0.78, 0.8, 0.82, 0.85, 0.88, 0.9, 0.92, 0.95, 0.99, 1.0,
+        0.0, 0.04, 0.2, 0.55, 0.62, 0.75, 0.78, 0.8, 0.82, 0.85, 0.88, 0.9, 0.92, 0.95, 0.99, 1.0, 1e-09,
     },
     # fit_score 自学习建议的归一化基准：见 PENDING_BUSINESS_CALIBRATION。
     "app/platform/platform_adaptation/fit_learning.py": {0.0, 1.0, 100.0, 1000.0, 100000.0},
