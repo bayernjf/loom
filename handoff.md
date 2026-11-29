@@ -36,6 +36,11 @@
 > - 现状：`kup.*` / `calibration.*` 配置键已登记零消费方；`effect_records`（数据源）已落；`kup_candidates` 表、KUP-PROPOSE 场景均不存在。
 > - 勘误：AG-PM-AUDIT 是 line2115 Agent 名（审计辅助），非 Q64 审批角色，无 PM 命名清理；载体骨架（提案表 + 两级审批 + 回滚点）可 synthetic 起步但不接生成。
 
+> **2026-11-29 L-08 载体骨架已落地（synthetic 起步，不接生成算法）。**
+> - 已交付：`kup_candidates` 表（proposal_type/target_type/target_id/proposed_change/evidence/confidence/status pending|approved|rejected/approval_level/expected_effect/rollback_point/reconciliation_due_at/reconciled_outcome）＋0072 migration（建表 + KUP-PROPOSE 种子）；`app/core/kup/`（models/service）；KUP-PROPOSE 场景 + Prompt + synthetic `build_kup_propose`（只透传结构、规则空＝不产候选）；service `propose/approve/reject/reconcile/list`（Q64 两级审批 platform_admin|operations + Q63 记预期/回滚点 + 对账标记 fulfilled|not_fulfilled）。
+> - 纪律：approve 不写回业务表（写回规则原文未给【待补】），只落状态 + 快照；`reconciliation_due_at` 由调用方传（「2 周期」周期口径未定义）；`atom_weight` 审批级=operations 为工程甲案【待业务确认】；共享层审计租户落 `_platform`。
+> - 仍未解（业务输入，禁臆造）：KUP-PROPOSE 生成口径、Q65 分档/对比口径、真实样本量（实测 effect_records=1 条 vs 门槛 30/50）。单测 6 + 集成 9（15 passed）。
+
 > **2026-11-26 L-07 单路 DIM-SOURCE connector（category_template）本地打通。**
 > - 数据链：`ProductSpace.category_node_id` → `G1CategoryTemplate(status=approved)` → `G2Field(status=active)` → `category_template_entries` / `_category_template` 变量 → DIM-MERGE prompt v0.3 → 候选维度 `source_ref=category_template:<fid>`。
 > - 代码：新增 `backend/app/product/fieldpool/source_connectors.py`；`field_plan.py` 仅在 `category_template` 路由启用时注入，缺绑定/模板未审核/字段失效均 fail-closed 为空。
