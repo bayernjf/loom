@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-11-26
+> 最近同步：2026-11-29
 
 <!-- tier0:todos v1 -->
 | id | title | status | priority | owner | next | evidence | updated |
@@ -25,6 +25,11 @@
 - [x] **L-09 条级归因** — 状态：done（2026-11-23）；13 条剩余项逐条定 `做/后置/不做`＝0/12/1，`docs/25` §8.4 已同步，明细 `docs/31_L09-条级归因_2026-11-23.md`；条级计数仍 ✅83／🟡9／⬜4，后置不等于完成。
 - [x] **真实自有产品 dogfood（本地自用口径）** — 状态：done（2026-11-23）；对象 growth-os，13 段全链真实入料跑通（intake `13d17c77-…` → final_id `0f392a3a-…` → content `cd099720-…`），证据 `loom/outputs/dogfood-growth-os/`；成稿为 synthetic 占位（2026-11-25 已在另一条 review 内容上跑通真实模型；本 dogfood 成稿本身未重生成），机制闭环不等同文案质量验收。
 - [x] **真实模型路径 / E1 阻塞定位** — 状态：已打通（2026-11-25）；当前 Loom project token 解析 `content -> doubao-seed-evolving`，backend 容器 projection rev 82；真实 `ARTICLE-GEN` / `ARTICLE-SEMANTIC-CHECK` / `ARTICLE-QC` 三条 run 全 succeeded，模型 assignment `asn_ea33a7e7bfe8574af9107c434cdff1bc`；证据 `outputs/real-model-2026-11-25/`。
+
+> **2026-11-29 L-05 scope 拆解（docs/32，未实现）。**
+> - 结论：L-05 当前**不可启动实现**，硬阻塞在 3 项业务输入未提供——事件→17 权重映射、`pcp.recalc_*` 键完整定义、≥1 条真实周扫样本；阈值抑制口径也未定义。
+> - 现状：候选表 `PcpRecalcCandidate` / HumanGate / Σ≤1.0 校验 / `recalc_step` 幅度上限 / Q294 周提醒作业均已就绪；缺 PCP-SCORE AI 生成器与自动重算两个增量切片。
+> - 待拍板：事件→17 映射来源与时间、周五 vs 周一节奏（当前甲案 `recalc_weekday=0` 是周一）、阈值口径、AI 起步 synthetic vs 真实模型。
 
 > **2026-11-26 L-07 单路 DIM-SOURCE connector（category_template）本地打通。**
 > - 数据链：`ProductSpace.category_node_id` → `G1CategoryTemplate(status=approved)` → `G2Field(status=active)` → `category_template_entries` / `_category_template` 变量 → DIM-MERGE prompt v0.3 → 候选维度 `source_ref=category_template:<fid>`。
