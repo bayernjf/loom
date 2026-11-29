@@ -141,6 +141,12 @@ class Settings(BaseSettings):
     # 周节奏是业务口径（原文未给），故走配置中心热更而非 env（Q9 旋钮纪律）。
     pcp_weekly_scan_enabled: bool = False
 
+    # L-05 段8「AI 出候选 + 每周自动重算」（片C）：默认关。关闭时第八个 sweep 作业
+    # `pcp_ai_recalc_propose` 空转返回 0；开启后为窗口内新生效事件对应的 active PCP
+    # 调 PCP-SCORE 生成 pending 候选（source=ai，人工 Gate 才写回，不自动改 Gate）。
+    # 事件→17 权重映射是业务输入（原文未给【待补】），当前生产传空映射＝不产候选（禁臆造）。
+    pcp_ai_recalc_enabled: bool = False
+
     # Q352 段7 fit_score 自学习 **advisory**（`platform_adaptation/fit_learning.py` 映射
     # traffic←plays／conv←inquiries+conversions／load←read_rate，safe 无指标可学恒维持人工）：
     # 默认关。关闭时 `GET /api/admin/publish-slots/{id}/fit-score` 的 `learning` 键恒为 null，

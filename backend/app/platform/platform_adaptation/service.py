@@ -13,7 +13,7 @@ from app.core.config import get_settings
 from app.core.config_center.knobs import knob
 from app.core.effects import service as effects_service
 from app.core.model_registry import gateway
-from app.core.model_registry.seeds import SCENE_PLATFORM_ADAPTER
+from app.core.model_registry.seeds import SCENE_PCP_SCORE, SCENE_PLATFORM_ADAPTER
 from app.decision.layer_strategy.models import Package
 from app.platform.platform_adaptation import pa_rules
 from app.platform.platform_adaptation.fit_learning import propose_fit_from_metrics
@@ -38,7 +38,10 @@ ROLE_OPERATIONS = "operations"
 
 # Q42 单项单次重算幅度（配置中心 platform.recalc_step，默认 0.05）。
 RECALC_STEP_KEY = "platform.recalc_step"
+# L-05：AI 重算候选抑制阈值（配置中心 pcp.recalc_suppress_threshold，工程甲案待业务校准）。
+SUPPRESS_THRESHOLD_KEY = "pcp.recalc_suppress_threshold"
 SOURCE_MANUAL = "manual"
+SOURCE_AI = "ai"
 CAND_PENDING = "pending"
 CAND_APPROVED = "approved"
 CAND_REJECTED = "rejected"
@@ -1444,3 +1447,142 @@ async def scan_weekly_recalc_reminders(session, now: datetime) -> int:
             )
             acted += 1
     return acted
+
+
+async def propose_pcp_recalc_candidates(
+    session, now: datetime, mapping: dict | None
+) -> int:
+    """L-05 片C：为窗口内新生效事件对应的 active PCP 调 PCP-SCORE 生成 pending 候选。
+
+    与 Q294 提醒作业同窗口语义，但产出升级为「AI 候选」而非「提醒」：
+    - mapping 为空 → 返回 0（无映射不产候选，禁臆造）。
+    - 每个命中 PCP：跳过已有 pending；调 gateway.invoke(PCP-SCORE)；解析
+      proposed_weights；Σ≤1.0 校验 + recalc_step 幅度上限 + 阈值抑制；
+      通过则落 source=ai 的 PcpRecalcCandidate（仍 pending，人工 Gate 才写回）。
+    - 不自动写回 pcp_weight_tables、不自动改 Gate。
+    """
+    if not mapping:
+        return 0
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=UTC)
+    weekday = int(knob(WEEKDAY_KEY))
+    hour = int(knob(HOUR_KEY))
+    tz_offset = int(knob(TZ_OFFSET_KEY))
+    anchor = weekly_recalc_anchor(now, weekday, hour, tz_offset)
+    cycle_start = anchor - CYCLE
+
+    events = list(
+        (
+            await session.scalars(
+                select(PlatformDynamicEvent)
+                .where(
+                    PlatformDynamicEvent.status == "active",
+                    PlatformDynamicEvent.effective_start > cycle_start,
+                    PlatformDynamicEvent.effective_start <= anchor,
+                )
+                .order_by(
+                    PlatformDynamicEvent.platform, PlatformDynamicEvent.effective_start
+                )
+            )
+        ).all()
+    )
+    if not events:
+        return 0
+
+    hits_by_platform: dict[str, list[PlatformDynamicEvent]] = {}
+    for ev in events:
+        hits_by_platform.setdefault(ev.platform, []).append(ev)
+
+    step = float(knob(RECALC_STEP_KEY))
+    suppress = float(knob(SUPPRESS_THRESHOLD_KEY))
+
+    created = 0
+    for platform in sorted(hits_by_platform):
+        hits = hits_by_platform[platform]
+        event_views = [
+            {
+                "event_id": ev.event_id,
+                "event_type": ev.event_type,
+                "severity": ev.severity,
+            }
+            for ev in hits
+        ]
+        pcps = list(
+            (
+                await session.scalars(
+                    select(PcpWeightTable)
+                    .where(
+                        PcpWeightTable.platform == platform,
+                        PcpWeightTable.status == "active",
+                    )
+                    .order_by(PcpWeightTable.pcp_id)
+                )
+            ).all()
+        )
+        for pcp in pcps:
+            if await _pending_candidate_exists(session, pcp.pcp_id):
+                continue
+            variables = {
+                "current_weights": dict(pcp.weights),
+                "events": event_views,
+                "mapping": mapping,
+            }
+            invocation = await gateway.invoke(session, SCENE_PCP_SCORE, variables)
+            result = json.loads(invocation.text)
+            proposed = result.get("proposed_weights")
+            if not isinstance(proposed, dict) or not proposed:
+                continue
+            if pa_rules.validate_weights_17(proposed):
+                continue
+            changes = []
+            meaningful = False
+            for key, new_value in proposed.items():
+                old_value = pcp.weights.get(key)
+                if old_value is None:
+                    continue
+                delta = abs(float(new_value) - float(old_value))
+                if delta > step + 1e-9:
+                    # 超单次幅度上限：整条候选跳过（对齐 manual 直编语义）。
+                    meaningful = False
+                    changes = []
+                    break
+                if delta < suppress:
+                    continue
+                if delta > 1e-9:
+                    changes.append({
+                        "field": key,
+                        "old": float(old_value),
+                        "new": float(new_value),
+                        "reason": "ai PCP-SCORE recalc candidate",
+                    })
+                    meaningful = True
+            if not meaningful or not changes:
+                continue
+            cand = PcpRecalcCandidate(
+                pcp_id=pcp.pcp_id,
+                tenant_id=pcp.tenant_id,
+                product_space_id=pcp.product_space_id,
+                platform=pcp.platform,
+                source=SOURCE_AI,
+                proposed_weights=proposed,
+                change_list=changes,
+                created_by="_pcp_ai_recalc",
+            )
+            session.add(cand)
+            await session.flush()
+            await append_audit(
+                session,
+                tenant_id=pcp.tenant_id,
+                actor_id=None,
+                actor_roles=None,
+                action="pcp.recalc_candidate_created",
+                entity_type="pcp_recalc_candidate",
+                entity_id=cand.candidate_id,
+                detail={
+                    "pcp_id": pcp.pcp_id,
+                    "source": SOURCE_AI,
+                    "changes": len(changes),
+                },
+            )
+            created += 1
+    return created
