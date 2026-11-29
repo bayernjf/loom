@@ -127,6 +127,10 @@ CONFIG_SEEDS: list[tuple[str, str, str, object, str, dict | None]] = [
     ("calibration.min_sample", "feedback", "int", 50, "Q65", {"min": 1}),
     # ---- 段8/9 平台（Q42/Q45，动态能力 V2，先登记）----
     ("pcp.recalc_step", "platform", "float", 0.05, "Q42", {"min": 0.0, "max": 1.0}),
+    # L-05：AI 自动重算候选的抑制阈值——变化量低于此值的字段不列入候选，全字段均
+    # 低于阈值时跳过该 PCP（不产无意义候选）。原文未给【待业务校准】，默认 0.001
+    # 为工程甲案，业务定值后走配置中心热更、不改码。
+    ("pcp.recalc_suppress_threshold", "platform", "float", 0.001, "L-05 甲案（原文未给出）", {"min": 0.0}),
     ("package.reuse_threshold", "platform", "int", 20, "Q45", {"min": 1}),
     # ---- Agent 三上限（line 2115/2119；注册表本体在 M12）----
     ("agent.review_copilot_max_turns", "agent", "int", 10, "line2119", {"min": 1}),

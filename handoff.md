@@ -26,10 +26,15 @@
 - [x] **真实自有产品 dogfood（本地自用口径）** — 状态：done（2026-11-23）；对象 growth-os，13 段全链真实入料跑通（intake `13d17c77-…` → final_id `0f392a3a-…` → content `cd099720-…`），证据 `loom/outputs/dogfood-growth-os/`；成稿为 synthetic 占位（2026-11-25 已在另一条 review 内容上跑通真实模型；本 dogfood 成稿本身未重生成），机制闭环不等同文案质量验收。
 - [x] **真实模型路径 / E1 阻塞定位** — 状态：已打通（2026-11-25）；当前 Loom project token 解析 `content -> doubao-seed-evolving`，backend 容器 projection rev 82；真实 `ARTICLE-GEN` / `ARTICLE-SEMANTIC-CHECK` / `ARTICLE-QC` 三条 run 全 succeeded，模型 assignment `asn_ea33a7e7bfe8574af9107c434cdff1bc`；证据 `outputs/real-model-2026-11-25/`。
 
-> **2026-11-29 L-05 scope 拆解（docs/32，未实现）。**
-> - 结论：L-05 当前**不可启动实现**，硬阻塞在 3 项业务输入未提供——事件→17 权重映射、`pcp.recalc_*` 键完整定义、≥1 条真实周扫样本；阈值抑制口径也未定义。
-> - 现状：候选表 `PcpRecalcCandidate` / HumanGate / Σ≤1.0 校验 / `recalc_step` 幅度上限 / Q294 周提醒作业均已就绪；缺 PCP-SCORE AI 生成器与自动重算两个增量切片。
-> - 待拍板：事件→17 映射来源与时间、周五 vs 周一节奏（当前甲案 `recalc_weekday=0` 是周一）、阈值口径、AI 起步 synthetic vs 真实模型。
+> **2026-11-29 L-05 synthetic 起步已落地（docs/32；片B/片C/片D）。**
+> - 已交付：PCP-SCORE 场景注册 + Prompt（seeds.py）、synthetic builder `build_pcp_score`（只机械叠加映射 delta、映射缺失/零变化给空候选，不内置业务语义）、`0071_pcp_score_seed` migration（路由 + prompt 种子）、service `propose_pcp_recalc_candidates`（窗口扫描 → AI 候选 → Σ≤1.0 校验 → recalc_step 幅度上限 → 阈值抑制 → 落 source=ai pending）、jobs 第 8 作业 `pcp_ai_recalc_propose`（env 门控 `LOOM_PCP_AI_RECALC_ENABLED` 默认关）；单测 8 + 集成测试 8（16 passed）。
+> - 仍未解（业务输入，禁臆造）：事件→17 权重映射规则、真实周扫样本、阈值口径；「周五重算」vs 甲案「周一 02:00」节奏待拍板。生产映射默认空＝不产候选。
+> - 提交：`7632310`（变量名修正）、`3a44e2a`（片C/D 链路）。
+
+> **2026-11-29 L-08 scope 拆解（docs/33，未实现）。**
+> - 结论：L-08（段13 Q63/Q64/Q65）当前**不可启动实现**，硬阻塞在 KUP-PROPOSE 提案生成口径、Q65 分档/对比口径、真实样本量（KUP≥30 / 校准≥50）；比 L-05 更硬——KUP 提案是开放统计推断，非机械映射。
+> - 现状：`kup.*` / `calibration.*` 配置键已登记零消费方；`effect_records`（数据源）已落；`kup_candidates` 表、KUP-PROPOSE 场景均不存在。
+> - 勘误：AG-PM-AUDIT 是 line2115 Agent 名（审计辅助），非 Q64 审批角色，无 PM 命名清理；载体骨架（提案表 + 两级审批 + 回滚点）可 synthetic 起步但不接生成。
 
 > **2026-11-26 L-07 单路 DIM-SOURCE connector（category_template）本地打通。**
 > - 数据链：`ProductSpace.category_node_id` → `G1CategoryTemplate(status=approved)` → `G2Field(status=active)` → `category_template_entries` / `_category_template` 变量 → DIM-MERGE prompt v0.3 → 候选维度 `source_ref=category_template:<fid>`。

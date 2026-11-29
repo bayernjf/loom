@@ -89,6 +89,26 @@ async def job_pcp_weekly_recalc_scan(session: AsyncSession, now: datetime) -> in
     return await scan_weekly_recalc_reminders(session, now)
 
 
+async def job_pcp_ai_recalc_propose(session: AsyncSession, now: datetime) -> int:
+    """L-05 片C：第 8 个登记作业＝为窗口内新生效动态事件对应的 active PCP 生成 AI 重算候选。
+
+    形制照 Q294（复用 300s tick + Q89 leader 锁 + Q139 协作中止 + Q151 PG fence，
+    不新建第二个 asyncio 循环）；env 门控 ``LOOM_PCP_AI_RECALC_ENABLED`` 默认关。
+    事件→17 权重映射是业务输入（原文未给【待补】），生产当前传空映射＝不产候选
+    （禁臆造）；AI 只产候选、人工 Gate 裁决，不自动写回 pcp_weight_tables。
+    """
+    from app.core.config import get_settings
+    from app.platform.platform_adaptation.service import (
+        propose_pcp_recalc_candidates,
+    )
+
+    settings = get_settings()
+    if not settings.pcp_ai_recalc_enabled:
+        return 0
+    # L-05：映射规则原文未给【待补】；接入真实映射后在此读取并传入（当前 None＝空转）。
+    return await propose_pcp_recalc_candidates(session, now, mapping=None)
+
+
 async def job_video_generation_poll(session: AsyncSession, now: datetime) -> int:
     """Q354：第 7 个登记作业＝轮询段12 真视频生成任务＋收口超时。
 
@@ -114,5 +134,6 @@ JOBS = [
     ("wordlist_activation", job_wordlist_activation),
     ("discard_purge", job_discard_purge),
     ("pcp_weekly_recalc_scan", job_pcp_weekly_recalc_scan),
+    ("pcp_ai_recalc_propose", job_pcp_ai_recalc_propose),
     ("video_generation_poll", job_video_generation_poll),
 ]
