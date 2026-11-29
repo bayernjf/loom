@@ -336,6 +336,55 @@ def build_platform_adapter(variables: dict) -> dict:
 BUILDERS["PLATFORM-ADAPTER"] = build_platform_adapter
 
 
+def build_pcp_score(variables: dict) -> dict:
+    """PCP-SCORE 结构替身（L-05，段8 每周重算候选生成）。
+
+    按调用方传入的「事件→17 权重映射」机械应用 delta，产 proposed_weights +
+    change_list。映射规则是业务输入（原文未给【待补】），本构造器只做确定性
+    叠加、不内置任何事件→字段的业务语义（禁臆造）；映射缺失或不命中任何事件
+    时给空候选。Σ≤1.0 与单次幅度上限由 service 层 validate_weights_17 /
+    platform.recalc_step 校验，不在此重复。
+    """
+    current = variables.get("_current_weights") or {}
+    mapping = variables.get("_mapping") or {}
+    events = [e for e in (variables.get("_events") or []) if isinstance(e, dict)]
+
+    deltas: dict[str, float] = {}
+    for ev in events:
+        rules = mapping.get(ev.get("event_type"), {}) or {}
+        for field, delta in rules.items():
+            try:
+                deltas[field] = deltas.get(field, 0.0) + float(delta)
+            except (TypeError, ValueError):
+                continue
+
+    if not deltas:
+        return {"proposed_weights": None, "change_list": [], "reason": "no_mapping"}
+
+    proposed = dict(current)
+    change_list = []
+    for field, delta in sorted(deltas.items()):
+        old = float(current.get(field, 0.0))
+        new = round(old + delta, 6)
+        if abs(new - old) < 1e-9:
+            continue
+        proposed[field] = new
+        change_list.append({
+            "field": field,
+            "old": old,
+            "new": new,
+            "reason": "synthetic PCP-SCORE mapping delta",
+        })
+
+    if not change_list:
+        return {"proposed_weights": None, "change_list": [], "reason": "no_change"}
+
+    return {"proposed_weights": proposed, "change_list": change_list}
+
+
+BUILDERS["PCP-SCORE"] = build_pcp_score
+
+
 # ===========================================================================
 # WF-07 AI 选包四 Skill 构造器（段9；规格 docs/12 §3.2，Q326 场景注册）
 # 只产字典值候选＋置信度；可用字典由调用方经 available_* 变量传入（含空列表

@@ -405,6 +405,32 @@ $dynamic_events
 PLATFORM_ADAPTER_PROMPT_VARIABLES = ["pws", "platform_rules", "dynamic_events"]
 
 
+SCENE_PCP_SCORE = "PCP-SCORE"
+PCP_SCORE_PROMPT_VERSION = "v0.1"
+PCP_SCORE_PROMPT_ID = str(uuid.uuid5(uuid.NAMESPACE_URL, "loom:skill-prompt:PCP-SCORE:v0.1"))
+
+PCP_SCORE_PROMPT_TEMPLATE = """你是 Loom 私域内容生产平台段8 的 PCP-SCORE Skill：根据本周新生效的动态信号与配置中心提供的映射规则，为 active PCP 权重表生成重算候选。只输出一个 JSON 对象，不要输出任何解释或 Markdown 代码围栏。
+
+【当前 PCP 权重（17 池，Σ≤1.0）】
+$current_weights
+
+【本周新生效动态信号】
+$events
+
+【事件→17 字段权重映射规则】（配置中心提供；缺失时禁止臆造，直接给空候选）
+$mapping
+
+硬性规则（L-05，段8 PT-PCP-V1.5 每周重算）：
+1. 只按上面映射规则机械应用 delta；映射缺失或不命中任何事件时 proposed_weights 给 null、change_list 给空数组。
+2. 权重键必须落在 17 池内：goal/action/struct/intensity/rhythm/tone/emotion/style/perspective/stage/title/hook/opening/mid1/mid2/mid3/ending；不得新增池外键。
+3. change_list 只为有变化的字段给出 old/new 对照；无变化的字段不列。
+4. 只输出 {"proposed_weights": {...}|null, "change_list": [{"field": "...", "old": 0.0, "new": 0.0, "reason": "..."}]}。
+5. 结果仅供人工 Gate 裁决，不自动写回 pcp_weight_tables。
+"""
+
+PCP_SCORE_PROMPT_VARIABLES = ["current_weights", "events", "mapping"]
+
+
 # ===========================================================================
 # WF-07 AI 选包四 Skill（段9；规格定稿 docs/12 §3.2，Q326 模型网关场景注册）
 # 四 Skill 只产字典值候选＋置信度，AI 不自动裁决；输出全部从已落字典取值，
