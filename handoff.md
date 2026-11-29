@@ -34,7 +34,7 @@
 > **2026-11-29 L-08 scope 拆解（docs/33，未实现）。**
 > - 结论：L-08（段13 Q63/Q64/Q65）当前**不可启动实现**，硬阻塞在 KUP-PROPOSE 提案生成口径、Q65 分档/对比口径、真实样本量（KUP≥30 / 校准≥50）；比 L-05 更硬——KUP 提案是开放统计推断，非机械映射。
 > - 现状：`kup.*` / `calibration.*` 配置键已登记零消费方；`effect_records`（数据源）已落；`kup_candidates` 表、KUP-PROPOSE 场景均不存在。
-> - 可独立做：Q64「PM 废除」命名清理（`agent.pm_audit_*` 两键）；载体骨架（提案表 + 两级审批 + 回滚点）可 synthetic 起步但不接生成。
+> - 勘误：AG-PM-AUDIT 是 line2115 Agent 名（审计辅助），非 Q64 审批角色，无 PM 命名清理；载体骨架（提案表 + 两级审批 + 回滚点）可 synthetic 起步但不接生成。
 
 > **2026-11-26 L-07 单路 DIM-SOURCE connector（category_template）本地打通。**
 > - 数据链：`ProductSpace.category_node_id` → `G1CategoryTemplate(status=approved)` → `G2Field(status=active)` → `category_template_entries` / `_category_template` 变量 → DIM-MERGE prompt v0.3 → 候选维度 `source_ref=category_template:<fid>`。
