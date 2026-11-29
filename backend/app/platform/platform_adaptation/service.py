@@ -1534,7 +1534,7 @@ async def propose_pcp_recalc_candidates(
                 continue
             if pa_rules.validate_weights_17(proposed):
                 continue
-            changes = []
+            changes: list[dict[str, object]] = []
             meaningful = False
             for key, new_value in proposed.items():
                 old_value = pcp.weights.get(key)
