@@ -8,7 +8,7 @@ from app.core.model_registry.synthetic import BUILDERS, build_pcp_score
 
 
 def test_no_mapping_returns_empty():
-    assert build_pcp_score({"_current_weights": {"hook": 0.1}}) == {
+    assert build_pcp_score({"current_weights": {"hook": 0.1}}) == {
         "proposed_weights": None,
         "change_list": [],
         "reason": "no_mapping",
@@ -17,9 +17,9 @@ def test_no_mapping_returns_empty():
 
 def test_mapping_not_hit_returns_empty():
     out = build_pcp_score({
-        "_current_weights": {"hook": 0.1},
-        "_mapping": {"algo": {"hook": 0.05}},
-        "_events": [{"event_type": "other"}],
+        "current_weights": {"hook": 0.1},
+        "mapping": {"algo": {"hook": 0.05}},
+        "events": [{"event_type": "other"}],
     })
     assert out == {
         "proposed_weights": None,
@@ -30,9 +30,9 @@ def test_mapping_not_hit_returns_empty():
 
 def test_delta_applied():
     out = build_pcp_score({
-        "_current_weights": {"hook": 0.03, "opening": 0.05, "goal": 0.2},
-        "_mapping": {"algo": {"hook": 0.05, "opening": -0.03}},
-        "_events": [{"event_type": "algo"}],
+        "current_weights": {"hook": 0.03, "opening": 0.05, "goal": 0.2},
+        "mapping": {"algo": {"hook": 0.05, "opening": -0.03}},
+        "events": [{"event_type": "algo"}],
     })
     assert out["proposed_weights"] == {"hook": 0.08, "opening": 0.02, "goal": 0.2}
     assert out["change_list"] == [
@@ -53,9 +53,9 @@ def test_delta_applied():
 
 def test_multi_event_accumulates_delta():
     out = build_pcp_score({
-        "_current_weights": {"hook": 0.03},
-        "_mapping": {"a": {"hook": 0.05}, "b": {"hook": 0.02}},
-        "_events": [{"event_type": "a"}, {"event_type": "b"}],
+        "current_weights": {"hook": 0.03},
+        "mapping": {"a": {"hook": 0.05}, "b": {"hook": 0.02}},
+        "events": [{"event_type": "a"}, {"event_type": "b"}],
     })
     assert out["proposed_weights"] == {"hook": 0.1}
     assert out["change_list"] == [
@@ -70,9 +70,9 @@ def test_multi_event_accumulates_delta():
 
 def test_zero_delta_returns_no_change():
     out = build_pcp_score({
-        "_current_weights": {"hook": 0.1},
-        "_mapping": {"a": {"hook": 0.0}},
-        "_events": [{"event_type": "a"}],
+        "current_weights": {"hook": 0.1},
+        "mapping": {"a": {"hook": 0.0}},
+        "events": [{"event_type": "a"}],
     })
     assert out == {
         "proposed_weights": None,
@@ -83,9 +83,9 @@ def test_zero_delta_returns_no_change():
 
 def test_non_dict_events_ignored():
     out = build_pcp_score({
-        "_current_weights": {"hook": 0.1},
-        "_mapping": {"a": {"hook": 0.05}},
-        "_events": ["not-a-dict", {"event_type": "a"}],
+        "current_weights": {"hook": 0.1},
+        "mapping": {"a": {"hook": 0.05}},
+        "events": ["not-a-dict", {"event_type": "a"}],
     })
     assert out["proposed_weights"] == {"hook": 0.15}
 

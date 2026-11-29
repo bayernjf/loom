@@ -345,9 +345,9 @@ def build_pcp_score(variables: dict) -> dict:
     时给空候选。Σ≤1.0 与单次幅度上限由 service 层 validate_weights_17 /
     platform.recalc_step 校验，不在此重复。
     """
-    current = variables.get("_current_weights") or {}
-    mapping = variables.get("_mapping") or {}
-    events = [e for e in (variables.get("_events") or []) if isinstance(e, dict)]
+    current = variables.get("current_weights") or {}
+    mapping = variables.get("mapping") or {}
+    events = [e for e in (variables.get("events") or []) if isinstance(e, dict)]
 
     deltas: dict[str, float] = {}
     for ev in events:
