@@ -431,6 +431,28 @@ $mapping
 PCP_SCORE_PROMPT_VARIABLES = ["current_weights", "events", "mapping"]
 
 
+SCENE_KUP_PROPOSE = "KUP-PROPOSE"
+KUP_PROPOSE_PROMPT_VERSION = "v0.1"
+KUP_PROPOSE_PROMPT_ID = str(
+    uuid.uuid5(uuid.NAMESPACE_URL, "loom:skill-prompt:KUP-PROPOSE:v0.1")
+)
+
+KUP_PROPOSE_PROMPT_TEMPLATE = """你是 Loom 私域内容生产平台段13 的 KUP-PROPOSE Skill：根据调用方提供的生成规则，为知识数据资产生成更新提案（KUP）。只输出一个 JSON 对象，不要输出任何解释或 Markdown 代码围栏。
+
+【生成规则】（调用方提供；缺失时禁止臆造，直接给空候选）
+$rules
+
+硬性规则（L-08，段13 Q63/Q64）：
+1. 只按上面规则透传候选结构；规则缺失或空时 candidates 给空数组。
+2. 每条候选必须含 proposal_type（add/promote/demote）、target_type（g2_field/atom_weight/category_template）、target_id、proposed_change。
+3. 证据三关（样本≥30、增益差≥0.5%、连续 2 周期）与两级审批由 service 层校验，生成时不臆造。
+4. 只输出 {"candidates": [{"proposal_type": "...", "target_type": "...", "target_id": "...", "proposed_change": {...}}]}。
+5. 结果仅供人工 Gate 裁决（Q64 两级审批），不自动改数据资产。
+"""
+
+KUP_PROPOSE_PROMPT_VARIABLES = ["rules"]
+
+
 # ===========================================================================
 # WF-07 AI 选包四 Skill（段9；规格定稿 docs/12 §3.2，Q326 模型网关场景注册）
 # 四 Skill 只产字典值候选＋置信度，AI 不自动裁决；输出全部从已落字典取值，

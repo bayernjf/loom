@@ -490,6 +490,23 @@ def build_atom_evidence(variables: dict) -> dict:
 BUILDERS["ATOM-EVIDENCE"] = build_atom_evidence
 
 
+def build_kup_propose(variables: dict) -> dict:
+    """KUP-PROPOSE 结构替身（L-08，段13 知识更新提案载体骨架）。
+
+    只透传调用方传入的候选结构；生成规则（效果数据 → 改哪个字段 / 调哪个权重）
+    口径原文未给【待补，02 C1.70/C1.88 禁臆造】，本构造器不内置任何推断；规则
+    缺失/空时给空候选。Σ 校验、两级审批、对账回滚由 service 层承担。
+    """
+    rules = variables.get("rules")
+    candidates = rules.get("candidates", []) if isinstance(rules, dict) else []
+    if not candidates:
+        return {"candidates": [], "reason": "no_rules"}
+    return {"candidates": candidates}
+
+
+BUILDERS["KUP-PROPOSE"] = build_kup_propose
+
+
 def _embed_one(text: str) -> list[float]:
     # 字袋哈希向量：ascii 词 + CJK 单字 + CJK 相邻二元组，各桶 ±1 计数后
     # L2 归一化。相同文本必相同向量；共享长前缀的文本余弦高（确定性、无随机）。
