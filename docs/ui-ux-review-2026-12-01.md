@@ -38,3 +38,30 @@ loom 的令牌体系与全局交互增强在 Tier 0 中属于第一梯队：prim
 
 - loom 管理台是否承诺移动端使用？若只支持桌面，LM-02 可降为 P2，但仍需处理 1024 笔记本宽度。
 - 视频工作室的 787 行是否包含大量 i18n key 导致“虚高”？拆分前先按组件边界评估。
+
+## 修复状态（2026-12-01）
+
+| 编号 | 状态 | 落地 |
+|---|---|---|
+| LM-01 | 已修复 | `--color-text-tertiary` 从 `rgba(0,0,0,.45)` 提到 `.60`，`tokens.ts` 镜像同步（`check-tokens` 86 项一致）；工作台 V2 指标卡的 `opacity:.7` 改为 `surface-2` 底色，避免叠乘后文字降到 3.5:1。 |
+| LM-02 | 已修复 | `shell.module.css` 增加 1024/768 断点：≤1024 侧栏 `position:fixed` 抽屉 + 遮罩 + 44px 汉堡键，`main/content` 全宽；内容 `overflow-x:auto`；全局 `box-sizing:border-box` 消除 `width:100%+padding` 的页面级横向溢出。 |
+| LM-03 | 未修复（明确保留） | 787 行 `video-studio-island.tsx` 的组件拆分未做；本轮优先修可访问性与响应式壳层，避免在大文件里做高风险结构重排。后续按“容器 + 任务列表/分段/目录/对象”边界独立提交。 |
+| LM-04 | 已修复 | ≤1024 导航项与抽屉开合按钮最小 44px；≤768 内容区按钮与 `role=button` 链接最小 44px。 |
+| LM-05 | 已修复（通用兜底） | 窄屏内容区横向滚动，≤768 表格 `min-width:640px`，保留关键列可读；未逐页做列优先级/卡片化。 |
+| LM-06 | 部分修复 | `EmptyState` 已有 `action` 插槽，本轮补 `aria-live="polite"`；未逐页为“首次使用/筛选为空/加载失败”补原因与下一步按钮。 |
+| LM-07 | 已修复（轻量品牌化） | 沿用现有靛蓝 `--color-brand-*`；主色/选中态/焦点环统一，未引入第二强调色；未做插画级空态。 |
+
+### 运行时补充修复
+
+- 移动抽屉关闭时同时设 `visibility:hidden`，避免离屏导航仍进入可访问性树；路由变化自动收起。
+- 工作台 1280×900 与 375×812 页面 `scrollWidth` 分别等于 1280/375，无页面级横向滚动；axe WCAG 2A/2AA 两档均为 0 violations；无 pageerror。
+
+### 验证
+
+- `npm run check-tokens`：86 tokens 一致。
+- `npm run typecheck`：通过。
+- `npm run lint`：0 warnings。
+- `npm run check-nav`：8 个导航项一致。
+- `npm run build`：通过。
+- 截图：`/tmp/loom-1280.png`、`/tmp/loom-375.png`、`/tmp/loom-375-open.png`。
+- 边界：本地后端未运行，`/zh-CN/workbench` 内容区显示既有 404 态；壳层、响应式与对比度验收不受影响。

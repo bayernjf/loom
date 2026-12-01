@@ -151,7 +151,7 @@
   background: var(--color-bg-card);
   border: 1px dashed var(--color-border);
   border-radius: var(--radius-2);
-  opacity: 0.7;
+  background: var(--color-surface-2);
 }
 
 .metricHeader {

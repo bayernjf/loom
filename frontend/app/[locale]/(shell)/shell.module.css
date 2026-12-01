@@ -79,3 +79,119 @@
   max-width: var(--layout-content-max);
   padding: var(--space-6);
 }
+
+
+/* 移动/窄屏壳层（LM-02/LM-04）：≤1024 侧栏改抽屉，内容全宽。 */
+.mobileToggle,
+.mobileClose,
+.scrim {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .frame {
+    display: block;
+  }
+
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 40;
+    width: min(280px, 85vw);
+    overflow-y: auto;
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition: transform 160ms ease-out, visibility 160ms;
+    box-shadow: var(--shadow-overlay, 0 12px 32px rgba(0, 0, 0, 0.18));
+  }
+
+  .sidebarOpen {
+    visibility: visible;
+    transform: translateX(0);
+  }
+
+  .mobileToggle {
+    position: fixed;
+    top: 8px;
+    left: 8px;
+    z-index: 30;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-2);
+    background: var(--color-bg-card);
+    color: var(--color-text-primary);
+    font-size: 20px;
+    cursor: pointer;
+  }
+
+  .mobileClose {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    align-self: flex-end;
+    width: 44px;
+    height: 44px;
+    margin-bottom: var(--space-2);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-2);
+    background: var(--color-bg-card);
+    color: var(--color-text-primary);
+    font-size: 20px;
+    cursor: pointer;
+  }
+
+  .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 35;
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: rgba(0, 0, 0, 0.42);
+    cursor: pointer;
+  }
+
+  .topbar {
+    height: auto;
+    min-height: 56px;
+    padding-left: 60px;
+    padding-right: var(--space-4);
+  }
+
+  .content {
+    max-width: none;
+    padding: var(--space-4);
+    overflow-x: auto;
+  }
+
+  .navItem,
+  .navItemActive {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 768px) {
+  .content {
+    padding: var(--space-3);
+  }
+
+  .content table {
+    min-width: 640px;
+  }
+
+  .content button,
+  .content a[role="button"] {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
+  }
+}

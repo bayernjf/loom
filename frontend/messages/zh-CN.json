@@ -15,6 +15,7 @@
   },
   "shell": {
     "primaryNav": "主导航",
+    "closeNav": "关闭导航",
     "v2Badge": "V2",
     "placeholderV1": "该模块将随 M12 后续切片落地。",
     "placeholderV2": "V2 规划中，V1 暂不提供。",
