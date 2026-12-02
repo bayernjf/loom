@@ -24,7 +24,11 @@ export default async function FcwCardsPage() {
     const items = await listMyFcw(CURRENT_TENANT_ID);
     body =
       items.length === 0 ? (
-        <EmptyState title={t("empty")} />
+        <EmptyState
+          title={t("empty")}
+          actionHref="/content"
+          actionLabel={t("subnavContent")}
+        />
       ) : (
         <div className={styles.cardList}>
           {items.map((item) => (

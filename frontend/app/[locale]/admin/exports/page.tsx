@@ -93,7 +93,11 @@ export default async function ExportsPage({
           <section className={styles.section}>
             <h2 className={styles.sectionTitle}>{t("listTitle")}</h2>
             {jobs.length === 0 ? (
-              <EmptyState title={t("empty")} />
+              <EmptyState
+                title={t("empty")}
+                actionHref="/admin/content"
+                actionLabel={t("emptyAction")}
+              />
             ) : (
               <div className={styles.tableWrap}>
                 <table className={styles.table}>

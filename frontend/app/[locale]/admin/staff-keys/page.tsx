@@ -79,7 +79,11 @@ export default async function StaffKeysPage({
           />
         )}
         {!failed && keys.length === 0 && (
-          <EmptyState title={t("empty")} />
+          <EmptyState
+            title={t("empty")}
+            actionHref="#issue-staff-key"
+            actionLabel={t("emptyAction")}
+          />
         )}
 
         {keys.length > 0 && (

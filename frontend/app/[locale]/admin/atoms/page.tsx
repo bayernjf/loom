@@ -150,7 +150,11 @@ export default async function AtomsAdminPage({
         <section className={styles.section}>
           <h2 className={styles.sectionTitle}>{t("candidatesTitle")}</h2>
           {candidates.length === 0 ? (
-            <EmptyState title={t("empty")} />
+            <EmptyState
+              title={t("empty")}
+              actionHref={`/admin/atoms?product_space_id=${encodeURIComponent(productSpaceId)}`}
+              actionLabel={t("emptyAction")}
+            />
           ) : (
             <div className={styles.tableWrap}>
               <table className={styles.table}>

@@ -70,7 +70,11 @@ export default async function DictionariesPage({
 
         {actions.failed && <p className={styles.msgErr}>{t("loadFailed")}</p>}
         {!actions.failed && actions.rows.length === 0 && (
-          <EmptyState title={t("empty")} />
+          <EmptyState
+            title={t("empty")}
+            actionHref="/admin/dictionaries"
+            actionLabel={t("emptyAction")}
+          />
         )}
 
         {!actions.failed && actions.rows.length > 0 && (

@@ -127,7 +127,11 @@ export default async function InspirationEntriesPage({
           <section className={styles.section}>
             <h2 className={styles.sectionTitle}>{t("listTitle")}</h2>
             {entries.length === 0 ? (
-              <EmptyState title={t("empty")} />
+              <EmptyState
+                title={t("empty")}
+                actionHref="/admin/inspiration-entries"
+                actionLabel={t("emptyAction")}
+              />
             ) : (
               <div className={styles.tableWrap}>
                 <table className={styles.table}>

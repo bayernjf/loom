@@ -149,7 +149,12 @@ export default async function ChangeLedgerAdminPage({
         </p>
 
         {rows.length === 0 ? (
-          <EmptyState title={t("empty")} hint={t("emptyHint")} />
+          <EmptyState
+            title={t("empty")}
+            hint={t("emptyHint")}
+            actionHref="/admin/change-ledger"
+            actionLabel={t("emptyAction")}
+          />
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>

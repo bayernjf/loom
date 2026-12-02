@@ -157,7 +157,11 @@ function CandidateTable({
   t: Translator;
 }) {
   if (queue.candidates.length === 0) {
-    return <EmptyState title={t("empty")} />;
+    return <EmptyState
+      title={t("empty")}
+      actionHref="/admin/review-queue"
+      actionLabel={t("reset")}
+    />;
   }
   return (
     <div className={styles.tableWrap}>

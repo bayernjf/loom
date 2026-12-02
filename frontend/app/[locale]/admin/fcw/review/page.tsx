@@ -95,7 +95,11 @@ export default async function FcwReviewPage({
             {t("total", { from: String(from), to: String(to), total: String(total) })}
           </p>
           {candidates.length === 0 ? (
-            <EmptyState title={t("empty")} />
+            <EmptyState
+              title={t("empty")}
+              actionHref="/admin/fcw"
+              actionLabel={t("emptyAction")}
+            />
           ) : (
             <table className={styles.table}>
               <thead>

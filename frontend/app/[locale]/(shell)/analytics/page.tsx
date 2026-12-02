@@ -125,7 +125,11 @@ export default async function AnalyticsPage({
       )}
 
       {data && data.records_total === 0 && (
-        <EmptyState title={t("empty")} />
+        <EmptyState
+          title={t("empty")}
+          actionHref="/content"
+          actionLabel={t("emptyAction")}
+        />
       )}
 
       {data && data.records_total > 0 && (

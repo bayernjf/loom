@@ -78,7 +78,11 @@ export default async function AgentKeysPage({
           />
         )}
         {!failed && keys.length === 0 && (
-          <EmptyState title={t("empty")} />
+          <EmptyState
+            title={t("empty")}
+            actionHref="#issue-agent-key"
+            actionLabel={t("emptyAction")}
+          />
         )}
 
         {keys.length > 0 && (
