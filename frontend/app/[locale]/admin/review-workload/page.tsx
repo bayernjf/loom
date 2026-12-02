@@ -52,7 +52,11 @@ function CandidateTable({
   rows: CandidateBacklogRow[];
   t: (key: string) => string;
 }) {
-  if (rows.length === 0) return <EmptyState title={t("empty")} />;
+  if (rows.length === 0) return <EmptyState
+      title={t("empty")}
+      actionHref="/admin/review-workload"
+      actionLabel={t("refresh")}
+    />;
   return (
     <div className={styles.tableWrap}>
       <table className={styles.table}>
@@ -88,7 +92,11 @@ function TodoTable({
   rows: TodoBacklogRow[];
   t: (key: string) => string;
 }) {
-  if (rows.length === 0) return <EmptyState title={t("empty")} />;
+  if (rows.length === 0) return <EmptyState
+      title={t("empty")}
+      actionHref="/admin/review-workload"
+      actionLabel={t("refresh")}
+    />;
   return (
     <div className={styles.tableWrap}>
       <table className={styles.table}>
@@ -122,7 +130,11 @@ function DecidedTable({
   rows: DecidedCountRow[];
   t: (key: string) => string;
 }) {
-  if (rows.length === 0) return <EmptyState title={t("empty")} />;
+  if (rows.length === 0) return <EmptyState
+      title={t("empty")}
+      actionHref="/admin/review-workload"
+      actionLabel={t("refresh")}
+    />;
   return (
     <div className={styles.tableWrap}>
       <table className={styles.table}>
@@ -152,7 +164,11 @@ function ResolvedTable({
   rows: ResolvedCountRow[];
   t: (key: string) => string;
 }) {
-  if (rows.length === 0) return <EmptyState title={t("empty")} />;
+  if (rows.length === 0) return <EmptyState
+      title={t("empty")}
+      actionHref="/admin/review-workload"
+      actionLabel={t("refresh")}
+    />;
   return (
     <div className={styles.tableWrap}>
       <table className={styles.table}>

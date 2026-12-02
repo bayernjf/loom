@@ -59,7 +59,7 @@ export function IssueKeyIsland() {
   }
 
   return (
-    <section className={styles.section} data-testid="issue-agent-key">
+    <section id="issue-agent-key" className={styles.section} data-testid="issue-agent-key">
       <h2 className={styles.sectionTitle}>{t("issueTitle")}</h2>
       <div className={styles.provisionForm}>
         <input

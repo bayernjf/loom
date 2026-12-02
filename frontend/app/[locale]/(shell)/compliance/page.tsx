@@ -323,7 +323,11 @@ export default async function CompliancePage() {
       const overview = await getComplianceOverview(CURRENT_TENANT_ID);
       body =
         overview.items.length === 0 ? (
-          <EmptyState title={t("empty")} />
+          <EmptyState
+            title={t("empty")}
+            actionHref="/products"
+            actionLabel={t("emptyAction")}
+          />
         ) : (
           <ul className={styles.itemList}>
             {overview.items.map((item) => (
@@ -369,7 +373,11 @@ export default async function CompliancePage() {
               <h2 className={styles.subTitle}>{tHistory("title")}</h2>
               <p className={styles.subNote}>{tHistory("note")}</p>
             </header>
-            <EmptyState title={tHistory("empty")} />
+            <EmptyState
+              title={tHistory("empty")}
+              actionHref="/compliance"
+              actionLabel={t("emptyAction")}
+            />
           </section>
         );
       } else {
@@ -420,7 +428,11 @@ export default async function CompliancePage() {
             <p className={styles.subNote}>{tLawSla("note")}</p>
           </header>
           {laws.length === 0 ? (
-            <EmptyState title={tLawSla("empty")} />
+            <EmptyState
+              title={tLawSla("empty")}
+              actionHref="/compliance"
+              actionLabel={t("emptyAction")}
+            />
           ) : (
             <ul className={styles.lawCards}>
               {laws.map((row) => (

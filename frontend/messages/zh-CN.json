@@ -347,7 +347,8 @@
       "layerPlatform": "平台规则",
       "layerBase": "底座默认",
       "allMarkets": "通用"
-    }
+    },
+    "emptyAction": "查看我的产品"
   },
   "analytics": {
     "title": "数据分析",
@@ -376,7 +377,8 @@
       "shares": "分享",
       "inquiries": "咨询",
       "conversions": "转化"
-    }
+    },
+    "emptyAction": "前往内容页回填效果"
   },
   "settings": {
     "intro": "账户与平台偏好设置。账户信息只读，由平台开通与维护；更多设置随 V2 开放。",
@@ -511,7 +513,8 @@
       "candidatesDecided": "已裁候选（按终态）",
       "state": "终态",
       "count": "数量",
-      "todosResolved": "已决待办（按类型）"
+      "todosResolved": "已决待办（按类型）",
+      "refresh": "刷新"
     },
     "reviewQueue": {
       "title": "统一审核工作台",
@@ -635,7 +638,8 @@
       "surfaceNone": "无操作面",
       "pagerPrev": "上一页",
       "pagerNext": "下一页",
-      "surfaceNote": "「去哪撤」是提示串，串内可能带未替换的花括号占位符（键名要自己代入），需到对应机制的操作面手动执行；本页不提供任何回滚按钮。"
+      "surfaceNote": "「去哪撤」是提示串，串内可能带未替换的花括号占位符（键名要自己代入），需到对应机制的操作面手动执行；本页不提供任何回滚按钮。",
+      "emptyAction": "查看全部机制"
     },
     "platformAdaptationNav": "平台适配台",
     "platformAdaptation": {
@@ -741,7 +745,8 @@
       "adapterEmptyHint": "候选由运营在预览口显式触发产生（V1 仅 synthetic 来源），这张表空是正常的——它不是链上必经环节。",
       "colDecision": "decision",
       "colMissing": "缺项",
-      "colRefs": "证据 refs"
+      "colRefs": "证据 refs",
+      "refresh": "刷新"
     },
     "dictionaries": {
       "title": "字典管理",
@@ -774,7 +779,8 @@
       "namePlaceholder": "例如：去品牌",
       "whyPlaceholder": "例如：平台判定为硬广时去掉品牌露出",
       "editRequiresToken": "回填与归档需要内部人员令牌（Q178）：门控关着也自行验真，未登录时保存会提示需要令牌。",
-      "needStaffToken": "需要内部人员令牌：请先在登录页粘贴 staff 令牌（角色含 dictionary_admin）后重试。"
+      "needStaffToken": "需要内部人员令牌：请先在登录页粘贴 staff 令牌（角色含 dictionary_admin）后重试。",
+      "emptyAction": "刷新"
     },
     "fcwReview": {
       "title": "白名单待审候选",
@@ -793,7 +799,8 @@
       "prev": "上一页",
       "next": "下一页",
       "actorUnconfigured": "当前会话未配置运营身份",
-      "actorMissingRole": "当前身份缺少运营角色"
+      "actorMissingRole": "当前身份缺少运营角色",
+      "emptyAction": "返回白名单列表"
     },
     "goalMix": {
       "title": "内容目的配比健康度",
@@ -905,6 +912,7 @@
       "publishTitle": "待发布队列",
       "publishIntro": "仅 ready_for_publish 成品，按创建时间升序（先到先发）；运营发布后回填平台链接，已回填行保留链接可修正。",
       "publishEmpty": "当前没有待发布成品。",
+    "emptyRefresh": "刷新",
       "attentionTitle": "待处置队列",
       "attentionIntro": "review / revising / rejected 成品；作废为终态操作，需填写 1–500 字难产原因，作废后释放该白名单键的生成机会。",
       "attentionEmpty": "当前没有待处置成品。",
@@ -981,6 +989,7 @@
       "objectTitle": "原片留档（MinIO，Q336）",
       "objectIntro": "只存原片；访问经后端代理只读流，不暴露对象存储直连。S3 未配置时上传不可用（503）。",
       "objectEmpty": "尚无留档原片。",
+    "objectUpload": "选择原片上传",
       "objectUploaded": "上传完成。",
       "objectUploadFailed": "上传失败",
       "objectStorageDown": "对象存储未配置（LOOM_S3_ENDPOINT_URL 为空），上传不可用。",
@@ -1098,7 +1107,8 @@
       "revokeConfirm": "确认吊销密钥「{name}」？吊销后使用该密钥的回传将立即被拒绝。",
       "statusRevoked": "已吊销",
       "actorUnconfigured": "未配置平台管理员身份（LOOM_ADMIN_ACTOR_ID），无法签发或吊销。",
-      "actorMissingRole": "当前管理员身份缺少 platform_admin 角色，无法签发或吊销。"
+      "actorMissingRole": "当前管理员身份缺少 platform_admin 角色，无法签发或吊销。",
+      "emptyAction": "签发 Agent Key"
     },
     "systemConfig": {
       "title": "运行配置",
@@ -1165,7 +1175,8 @@
       "deleteConfirm": "确认删除灵感条目「{id}」？删除后不可恢复。",
       "deleted": "已删除。",
       "actorUnconfigured": "未配置平台管理员身份（LOOM_ADMIN_ACTOR_ID），无法执行写操作。",
-      "actorMissingRole": "当前管理员身份缺少 operations 或 platform_admin 角色，无法执行写操作。"
+      "actorMissingRole": "当前管理员身份缺少 operations 或 platform_admin 角色，无法执行写操作。",
+      "emptyAction": "重置筛选"
     },
     "exports": {
       "title": "导出任务",
@@ -1192,7 +1203,8 @@
       "colAction": "操作",
       "downloadSubmit": "下载",
       "notReady": "任务尚未完成（排队/处理中/失败），暂不可下载。",
-      "actorUnconfigured": "未配置管理员身份（LOOM_ADMIN_ACTOR_ID），无法创建导出任务。"
+      "actorUnconfigured": "未配置管理员身份（LOOM_ADMIN_ACTOR_ID），无法创建导出任务。",
+      "emptyAction": "前往内容运营"
     },
     "fcw": {
       "title": "白名单卡片（台内）",
@@ -1293,7 +1305,8 @@
       "revokeConfirm": "确认吊销「{name}」的运营令牌？吊销后该令牌立即无法登录与调用。",
       "statusRevoked": "已吊销",
       "actorUnconfigured": "未配置平台管理员身份（LOOM_ADMIN_ACTOR_ID），无法签发或吊销。",
-      "actorMissingRole": "当前管理员身份缺少 platform_admin 角色，无法签发或吊销。"
+      "actorMissingRole": "当前管理员身份缺少 platform_admin 角色，无法签发或吊销。",
+      "emptyAction": "签发运营令牌"
     },
     "staffAuth": {
       "title": "运营登录",
@@ -1361,7 +1374,8 @@
       "errUpstream": "AI 补证上游失败（不自动重试，可稍后再试）",
       "errUnknown": "未知错误",
       "errUnconfigured": "管理端身份未配置（LOOM_ADMIN_ACTOR_ID）",
-      "errMissingRole": "管理端角色未配置 operations/platform_admin"
+      "errMissingRole": "管理端角色未配置 operations/platform_admin",
+      "emptyAction": "刷新候选"
     }
   }
 }

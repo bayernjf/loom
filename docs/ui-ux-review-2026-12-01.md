@@ -45,10 +45,10 @@ loom 的令牌体系与全局交互增强在 Tier 0 中属于第一梯队：prim
 |---|---|---|
 | LM-01 | 已修复 | `--color-text-tertiary` 从 `rgba(0,0,0,.45)` 提到 `.60`，`tokens.ts` 镜像同步（`check-tokens` 86 项一致）；工作台 V2 指标卡的 `opacity:.7` 改为 `surface-2` 底色，避免叠乘后文字降到 3.5:1。 |
 | LM-02 | 已修复 | `shell.module.css` 增加 1024/768 断点：≤1024 侧栏 `position:fixed` 抽屉 + 遮罩 + 44px 汉堡键，`main/content` 全宽；内容 `overflow-x:auto`；全局 `box-sizing:border-box` 消除 `width:100%+padding` 的页面级横向溢出。 |
-| LM-03 | 未修复（明确保留） | 787 行 `video-studio-island.tsx` 的组件拆分未做；本轮优先修可访问性与响应式壳层，避免在大文件里做高风险结构重排。后续按“容器 + 任务列表/分段/目录/对象”边界独立提交。 |
+| LM-03 | 已修复 | `video-studio-island.tsx` 787→144 行，拆为容器 + 任务/分段/目录/对象/脚本复检五个子组件与一个纯函数库；最大子文件 `video-task-section.tsx` 294 行，全部 <300。行为与文案未改，`typecheck`/`lint`/`build` 通过。 |
 | LM-04 | 已修复 | ≤1024 导航项与抽屉开合按钮最小 44px；≤768 内容区按钮与 `role=button` 链接最小 44px。 |
 | LM-05 | 已修复（通用兜底） | 窄屏内容区横向滚动，≤768 表格 `min-width:640px`，保留关键列可读；未逐页做列优先级/卡片化。 |
-| LM-06 | 部分修复 | `EmptyState` 已有 `action` 插槽，本轮补 `aria-live="polite"`；未逐页为“首次使用/筛选为空/加载失败”补原因与下一步按钮。 |
+| LM-06 | 已修复 | 38 处 `EmptyState` 覆盖 24 个文件：列表页空态补主操作（签发、刷新、重置、返回列表、前往内容页），视频工作室任务/分段/目录/原片四处补“聚焦新建/刷新/选择上传”；`admin/content` 两个队列空态改用 `EmptyState`。 |
 | LM-07 | 已修复（轻量品牌化） | 沿用现有靛蓝 `--color-brand-*`；主色/选中态/焦点环统一，未引入第二强调色；未做插画级空态。 |
 
 ### 运行时补充修复
@@ -65,3 +65,20 @@ loom 的令牌体系与全局交互增强在 Tier 0 中属于第一梯队：prim
 - `npm run build`：通过。
 - 截图：`/tmp/loom-1280.png`、`/tmp/loom-375.png`、`/tmp/loom-375-open.png`。
 - 边界：本地后端未运行，`/zh-CN/workbench` 内容区显示既有 404 态；壳层、响应式与对比度验收不受影响。
+
+## 第五轮收口（2026-12-02）
+
+### LM-03 视频工作室拆分
+
+- `video-studio-island.tsx` 787→144 行，只保留容器状态（展开、白名单、成品详情）与两段只读摘要。
+- 新增 `video-studio-lib.ts`（70 行）：六层/模式/尺寸/比例/秒数常量、状态键白名单、`layerCount` 与 `scriptSegments` 纯函数。
+- 新增 `video-task-section.tsx`（294 行）、`video-segment-section.tsx`（42 行）、`video-catalog-section.tsx`（170 行）、`video-object-section.tsx`（118 行）、`video-script-check-section.tsx`（89 行）；各子组件自持本区状态与 Server Action，容器不再集中 20 余个 state。
+- 行为不变：首次展开仍加载白名单/详情/任务/目录/原片，分段仍由 structure/expression 层文本按标点派生；任务、目录、原片、复检的错误码与文案逐字保留。
+- 门禁：`npm run typecheck`、`npm run lint`、`npm run build` 均通过；真实后端 + 临时 staff 身份下打开视频工作台，七个 section 全部渲染，`pageerror` 0。
+
+### LM-06 逐页空态动作
+
+- `EmptyState` 增加 `actionHref` / `actionLabel`，简单下一步用链接表达，复杂交互继续走 `action`。
+- 38 处空态覆盖 24 个文件：staff/agent key 签发锚点、atoms 刷新候选、intakes/review-workload/change-ledger/inspiration/sla/exports/fcw/review-queue/dictionaries/platform-adaptation 刷新或重置、content/cards 与 compliance/analytics 跳转，均给出具体下一步。
+- 视频工作室：任务空态聚焦新建 Prompt，分段空态重载白名单，目录空态聚焦新增输入，原片空态打开文件选择器；`admin/content` 两个队列空态改用统一 `EmptyState`。
+- 新增 `admin.contentOps.emptyRefresh` 与 `objectUpload` 两条文案；`messages/zh-CN.json` 保持单语种。

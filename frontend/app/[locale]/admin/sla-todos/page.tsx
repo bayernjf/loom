@@ -63,7 +63,11 @@ function StatusFilters({ status, t }: { status: string; t: Translator }) {
 
 function TodoTable({ todos, t }: { todos: SlaTodoView[]; t: Translator }) {
   if (todos.length === 0) {
-    return <EmptyState title={t("empty")} />;
+    return <EmptyState
+      title={t("empty")}
+      actionHref="/admin/sla-todos"
+      actionLabel={t("reset")}
+    />;
   }
   return (
     <div className={styles.tableWrap}>

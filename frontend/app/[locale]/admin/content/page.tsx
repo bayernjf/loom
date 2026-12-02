@@ -9,6 +9,7 @@ import {
   getReadyToPublishQueue,
   type ContentProductListItem,
 } from "@/lib/api";
+import { EmptyState } from "@/components/empty-state";
 import { DiscardIsland } from "./discard-island";
 import { PublishInfoIsland } from "./publish-info-island";
 import { VideoStudioIsland } from "./video-studio-island";
@@ -209,7 +210,11 @@ function PublishQueueSection({
         </table>
       </div>
       {pending.length === 0 && published.length === 0 ? (
-        <p className={styles.notice}>{t("publishEmpty")}</p>
+        <EmptyState
+          title={t("publishEmpty")}
+          actionHref="/admin/content"
+          actionLabel={t("emptyRefresh")}
+        />
       ) : null}
     </section>
   );
@@ -231,7 +236,11 @@ function NeedsAttentionSection({
       <h2 className={styles.sectionTitle}>{t("attentionTitle")}</h2>
       <p className={styles.intro}>{t("attentionIntro")}</p>
       {items.length === 0 ? (
-        <p className={styles.notice}>{t("attentionEmpty")}</p>
+        <EmptyState
+          title={t("attentionEmpty")}
+          actionHref="/admin/content"
+          actionLabel={t("emptyRefresh")}
+        />
       ) : (
         <div className={styles.tableWrap}>
           <table className={styles.table}>

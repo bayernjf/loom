@@ -2,17 +2,23 @@
 // 颜色一律走设计 Token，无硬编码；用于替换各页列表空态的 `styles.notice` 灰卡片。
 "use client";
 
+import { Link } from "@/i18n/navigation";
 import styles from "./empty-state.module.css";
 
 export function EmptyState({
   title,
   hint,
   action,
+  actionHref,
+  actionLabel,
   className,
 }: {
   title: string;
   hint?: string;
   action?: React.ReactNode;
+  /** 简单下一步用链接表达；复杂交互仍走 action。 */
+  actionHref?: string;
+  actionLabel?: string;
   className?: string;
 }) {
   return (
@@ -57,7 +63,15 @@ export function EmptyState({
       </svg>
       <p className={styles.title}>{title}</p>
       {hint ? <p className={styles.hint}>{hint}</p> : null}
-      {action ? <div className={styles.action}>{action}</div> : null}
+      {action ? (
+        <div className={styles.action}>{action}</div>
+      ) : actionHref && actionLabel ? (
+        <div className={styles.action}>
+          <Link className={styles.actionLink} href={actionHref}>
+            {actionLabel}
+          </Link>
+        </div>
+      ) : null}
     </div>
   );
 }

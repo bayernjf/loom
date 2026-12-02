@@ -30,3 +30,23 @@
 .action {
   margin-top: var(--space-1);
 }
+
+.actionLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-1);
+  background: var(--color-brand-bg);
+  color: var(--color-text-on-brand);
+  font-size: var(--font-size-sm);
+  text-decoration: none;
+}
+
+.actionLink:hover {
+  background: var(--color-brand-hover);
+}
+
+.actionLink:active {
+  background: var(--color-brand-active);
+}

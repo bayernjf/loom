@@ -80,7 +80,11 @@ function IntakeTable({
   tStatus: Translator;
 }) {
   if (queue.items.length === 0) {
-    return <EmptyState title={t("empty")} />;
+    return <EmptyState
+      title={t("empty")}
+      actionHref="/admin/intakes"
+      actionLabel={t("reset")}
+    />;
   }
   return (
     <div className={styles.tableWrap}>

@@ -67,7 +67,7 @@ export function IssueStaffKeyIsland() {
     !pending;
 
   return (
-    <section className={styles.section} data-testid="issue-staff-key">
+    <section id="issue-staff-key" className={styles.section} data-testid="issue-staff-key">
       <h2 className={styles.sectionTitle}>{t("issueTitle")}</h2>
       <div className={styles.provisionForm}>
         <input

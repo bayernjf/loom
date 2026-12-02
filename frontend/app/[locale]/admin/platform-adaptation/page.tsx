@@ -244,7 +244,7 @@ export default async function PlatformAdaptationAdminPage({
         <p className={styles.metaLine}>{t("slotsMeta", { count: slots.length })}</p>
 
         {slots.length === 0 ? (
-          <EmptyState title={t("slotsEmpty")} hint={t("slotsEmptyHint")} />
+          <EmptyState title={t("slotsEmpty")} hint={t("slotsEmptyHint")} actionHref="/admin/platform-adaptation" actionLabel={t("refresh")} />
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
@@ -331,7 +331,7 @@ export default async function PlatformAdaptationAdminPage({
             {t("probeError", { status: probeErr })}
           </p>
         ) : !slot || !fit || !match ? (
-          <EmptyState title={t("probeNone")} hint={t("probeNoneHint")} />
+          <EmptyState title={t("probeNone")} hint={t("probeNoneHint")} actionHref="/admin/platform-adaptation" actionLabel={t("refresh")} />
         ) : (
           <>
             <div className={styles.filterGroup}>
@@ -461,7 +461,7 @@ export default async function PlatformAdaptationAdminPage({
         <h2 className={styles.sectionTitle}>{t("weightsTitle")}</h2>
         <p className={styles.metaLine}>{t("weightsMeta", { count: fitWeights.length })}</p>
         {fitWeights.length === 0 ? (
-          <EmptyState title={t("weightsEmpty")} hint={t("weightsEmptyHint")} />
+          <EmptyState title={t("weightsEmpty")} hint={t("weightsEmptyHint")} actionHref="/admin/platform-adaptation" actionLabel={t("refresh")} />
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
@@ -511,7 +511,7 @@ export default async function PlatformAdaptationAdminPage({
           {t("defaultsMeta", { count: typeDefaults.length })}
         </p>
         {typeDefaults.length === 0 ? (
-          <EmptyState title={t("defaultsEmpty")} hint={t("defaultsEmptyHint")} />
+          <EmptyState title={t("defaultsEmpty")} hint={t("defaultsEmptyHint")} actionHref="/admin/platform-adaptation" actionLabel={t("refresh")} />
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
@@ -546,7 +546,7 @@ export default async function PlatformAdaptationAdminPage({
         <h2 className={styles.sectionTitle}>{t("rulesTitle")}</h2>
         <p className={styles.metaLine}>{t("rulesMeta", { count: rules.length })}</p>
         {rules.length === 0 ? (
-          <EmptyState title={t("rulesEmpty")} hint={t("rulesEmptyHint")} />
+          <EmptyState title={t("rulesEmpty")} hint={t("rulesEmptyHint")} actionHref="/admin/platform-adaptation" actionLabel={t("refresh")} />
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
@@ -591,7 +591,7 @@ export default async function PlatformAdaptationAdminPage({
         <h2 className={styles.sectionTitle}>{t("eventsTitle")}</h2>
         <p className={styles.metaLine}>{t("eventsListMeta", { count: events.length })}</p>
         {events.length === 0 ? (
-          <EmptyState title={t("eventsEmpty")} hint={t("eventsEmptyHint")} />
+          <EmptyState title={t("eventsEmpty")} hint={t("eventsEmptyHint")} actionHref="/admin/platform-adaptation" actionLabel={t("refresh")} />
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
@@ -638,7 +638,7 @@ export default async function PlatformAdaptationAdminPage({
         <h2 className={styles.sectionTitle}>{t("templatesTitle")}</h2>
         <p className={styles.metaLine}>{t("templatesIntro")}</p>
         {templates.length === 0 ? (
-          <EmptyState title={t("templatesEmpty")} hint={t("templatesEmptyHint")} />
+          <EmptyState title={t("templatesEmpty")} hint={t("templatesEmptyHint")} actionHref="/admin/platform-adaptation" actionLabel={t("refresh")} />
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
@@ -674,7 +674,7 @@ export default async function PlatformAdaptationAdminPage({
         <h2 className={styles.sectionTitle}>{t("recalcTitle")}</h2>
         <p className={styles.metaLine}>{t("recalcMeta", { count: recalc.length })}</p>
         {recalc.length === 0 ? (
-          <EmptyState title={t("recalcEmpty")} hint={t("recalcEmptyHint")} />
+          <EmptyState title={t("recalcEmpty")} hint={t("recalcEmptyHint")} actionHref="/admin/platform-adaptation" actionLabel={t("refresh")} />
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
@@ -725,7 +725,7 @@ export default async function PlatformAdaptationAdminPage({
         <h2 className={styles.sectionTitle}>{t("adapterTitle")}</h2>
         <p className={styles.metaLine}>{t("adapterMeta", { count: adapter.length })}</p>
         {adapter.length === 0 ? (
-          <EmptyState title={t("adapterEmpty")} hint={t("adapterEmptyHint")} />
+          <EmptyState title={t("adapterEmpty")} hint={t("adapterEmptyHint")} actionHref="/admin/platform-adaptation" actionLabel={t("refresh")} />
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>

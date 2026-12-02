@@ -672,6 +672,7 @@ const requiredFiles = [
   join("content", "publish-info-island.tsx"),
   join("content", "discard-island.tsx"),
   join("content", "video-studio-island.tsx"),
+  join("content", "video-task-section.tsx"),
   join("effects", "page.tsx"),
   join("effects", "actions.ts"),
   join("effects", "orphan-table-island.tsx"),
@@ -1416,6 +1417,10 @@ const contentOpsActions = readAdmin(join("content", "actions.ts"));
 const publishIsland = readAdmin(join("content", "publish-info-island.tsx"));
 const discardIsland = readAdmin(join("content", "discard-island.tsx"));
 const videoStudioIsland = readAdmin(join("content", "video-studio-island.tsx"));
+const videoTaskSection = readAdmin(join("content", "video-task-section.tsx"));
+// 任务面已拆成 island + task section 两个 client 文件；判据仍按整个可
+// 达面校验，避免拆分后动作调用移出扫描范围而静默退化。
+const videoStudioSurface = `${videoStudioIsland}\n${videoTaskSection}`;
 
 if (!/export const dynamic = "force-dynamic"/.test(contentOpsPage))
   problems.push("admin/content/page.tsx must be force-dynamic (server-only env)");
@@ -1493,18 +1498,18 @@ const VIDEO_TASK_ACTIONS = [
   "syncVideoTaskAction",
 ];
 for (const fn of VIDEO_TASK_ACTIONS) {
-  if (!videoStudioIsland.includes(`${fn}(`))
+  if (!videoStudioSurface.includes(`${fn}(`))
     problems.push(`video-studio island must call ${fn} (video task surface)`);
   if (!contentOpsActions.includes(`export async function ${fn}`))
     problems.push(`admin/content/actions.ts must export ${fn}`);
 }
-if (!videoStudioIsland.includes("confirmApproveId === task.task_id"))
+if (!videoStudioSurface.includes("confirmApproveId === task.task_id"))
   problems.push("video task approve must sit behind an explicit confirm (it spends money)");
-const approveCallSites = (videoStudioIsland.match(/approveVideoTaskAction\(/g) ?? []).length;
+const approveCallSites = (videoStudioSurface.match(/approveVideoTaskAction\(/g) ?? []).length;
 if (approveCallSites !== 1)
   problems.push(`approve must have exactly one call site, found ${approveCallSites}`);
 for (const banned of ["setInterval", "setTimeout"]) {
-  if (videoStudioIsland.includes(banned))
+  if (videoStudioSurface.includes(banned))
     problems.push(`video-studio island must not poll from the browser (${banned})`);
 }
 {
@@ -1541,7 +1546,7 @@ for (const banned of ["setInterval", "setTimeout"]) {
 }
 {
   const contentOpsMessages = messages.admin?.contentOps ?? {};
-  for (const key of [...videoStudioIsland.matchAll(/\bt\("([A-Za-z0-9]+)"/g)].map((m) => m[1])) {
+  for (const key of [...videoStudioSurface.matchAll(/\bt\("([A-Za-z0-9]+)"/g)].map((m) => m[1])) {
     const value = contentOpsMessages[key];
     if (typeof value !== "string" || !value)
       problems.push(`video-studio message key missing: admin.contentOps.${key}`);
