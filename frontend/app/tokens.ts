@@ -9,7 +9,7 @@ export const tokenValues: readonly TokenEntry[] = [
   // Primitive：文本/中性
   ["--color-text-primary", "rgba(0, 0, 0, 0.88)"],
   ["--color-text-secondary", "rgba(0, 0, 0, 0.65)"],
-  ["--color-text-tertiary", "rgba(0, 0, 0, 0.45)"],
+  ["--color-text-tertiary", "rgba(0, 0, 0, 0.60)"],
   ["--color-text-disabled", "rgba(0, 0, 0, 0.25)"],
   ["--color-text-on-brand", "#ffffff"],
   // Primitive：surfaces

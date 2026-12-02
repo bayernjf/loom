@@ -30,3 +30,9 @@
   filter: saturate(0);
   cursor: not-allowed;
 }
+
+
+/* 统一内容盒模型：各页 width:100% + padding 不再把页面撑出视口（LM-02）。 */
+:where(*, *::before, *::after) {
+  box-sizing: border-box;
+}

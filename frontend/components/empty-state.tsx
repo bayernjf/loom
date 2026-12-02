@@ -19,6 +19,7 @@ export function EmptyState({
     <div
       className={`${styles.root} ${className ?? ""}`}
       role="status"
+      aria-live="polite"
       data-testid="empty-state"
     >
       <svg
