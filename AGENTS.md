@@ -202,3 +202,9 @@ Loom：私域内容生产白名单平台（SaaS 后台）。核心是一条 **13
 - 不要拿摘要/二手口径替代 docs 原文。
 - 不要删除或移动 docs 文档（唯一事实源，先改文档再谈其他）。
 - 不要提交 `.env`、密钥或任何凭证；仓库**已 git init**（分支 `dev`/`main`，origin 为 GitHub），提交规范见 [git-commit-message.md](git-commit-message.md)。
+
+## 全局文档与 Git 规范
+
+- Git 分支、提交、PR：遵循 [`bayjf/docs/GIT-CONVENTION.md`](../bayjf/docs/GIT-CONVENTION.md)。
+- 文档目录、命名、handoff 与归档：遵循 [`bayjf/docs/DOC-CONVENTION.md`](../bayjf/docs/DOC-CONVENTION.md)。
+- 本仓文档入口：[`docs/README.md`](docs/README.md)。
