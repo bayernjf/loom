@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-11-29
+> 最近同步：2026-12-03
 
 <!-- tier0:todos v1 -->
 | id | title | status | priority | owner | next | evidence | updated |
@@ -13,8 +13,8 @@
 | L-07 | 段 3 `DIM-SOURCE` 七路外部连接器 + `DIM-MERGE` 重发 | done | p1 | self | 七路全接：`category_template`/`compliance_risk`/`case_evidence` 三路显式 connector；`common_inspiration`/`product_inspiration` 由 Q358 接；`user_input`/`g2_frequent` 天然已有。case_evidence 迁移 0070 建表 + DIM-MERGE v0.5 | `backend/alembic/versions/0070_*.py`；`backend/app/product/case_evidence/`；`backend/app/product/fieldpool/source_connectors.py`；`outputs/l07-*` | 2026-11-27 |
 | L-08 | 段 13 Q63–Q65 KUP / 热点自动回流 / 校准报告 | blocked | p1 | self | 业务口径：KUP-PROPOSE 生成口径、Q65 分档与对比口径、「2 周期」定义、`atom_weight` 审批级确认；载体骨架已落（docs/33，0072，`app/core/kup/` 提案/审批/对账） | `loom/docs/33_L08-KUP证据三关与校准月报-scope-2026-11-29.md`；`backend/alembic/versions/0072_kup_candidate_skeleton.py` | 2026-11-29 |
 | L-13 | 段 12 视频转写 / 成片复检 | planned | p2 | self | 视视频是否为主产出决定优先级；Q59③④ 规则集待业务/法审校准 | `loom/docs/27_立项差距与待办_2026-11-23.md` | 2026-11-25 |
-| LM-01 | `doubao-seed-1-6` 切换 | blocked | p1 | external | Ark 控制台 SSO/开通后再测 | `loom/handoff.md` | 2026-11-25 |
-| LM-02 | 客户侧真实认证 / 租户绑定（V2 第一项） | open | p2 | self | 客户登录页与租户绑定；本地自用可后置 | `loom/README.md` | 2026-11-25 |
+| LM-01 | `doubao-seed-1-6` 切换 | planned | p3 | external | 可选模型升级：当前 Loom 已用 `doubao-seed-evolving` 跑通 ARTICLE-GEN / SEMANTIC-CHECK / QC；arkcli SSO 后再说，不阻塞 MVP | `loom/handoff.md` | 2026-12-03 |
+| LM-02 | 客户侧真实认证 / 租户绑定（V2 第一项） | planned | p3 | self | 后置：客户登录页与租户绑定；本地自用可后置 | `loom/README.md` | 2026-12-03 |
 <!-- /tier0:todos -->
 
 > 段 3/7/12 已拆为 L-06/L-07/L-13；L-05/L-08 见 bayjf 按序清单（仅文档登记）。
