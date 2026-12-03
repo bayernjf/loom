@@ -1,4 +1,4 @@
-# Handoff — Loom
+# Handoff — loom
 
 ## 待办登记（标准）
 
@@ -303,6 +303,17 @@
 > ~~Q327 banner 原文~~（含其子项）已按「最近 5 条」上限于 2026-10-10 逐字滚入 [docs/handoff-archive-2026-10-08.md](docs/handoff-archive-2026-10-08.md)。
 > ~~Q326 banner 原文~~（含其子项）已按「最近 5 条」上限于 2026-10-10 逐字滚入 [docs/handoff-archive-2026-10-08.md](docs/handoff-archive-2026-10-08.md)。
 
+
+
+## 文档地图
+
+- 文档入口：`docs/README.md`。
+- 待办入口：本文件 `## 待办登记（标准）`。
+
+## 归档惯例
+
+- 最近 5 条变更保留在本文件；更早记录滚入 `docs/handoff-archive-YYYY-MM-DD.md`。
+- 归档文件冻结只读，不再追加新决策。
 
 ## 项目一句话
 Loom = 受控 private beta / 单租户内容工作台（私域内容生产白名单链，Q144 公网自助 SaaS NO-GO）：把"产品信息 → 可发布内容"拆成 **13 段链（CHAIN_13）** 可编排生产链，AI 只产候选、人工 Gate 裁决、`final_id` 唯一出口、反馈回流反哺知识。三端：用户前端 / 管理后端（13 模块）/ 系统后台 API。
