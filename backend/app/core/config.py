@@ -132,6 +132,8 @@ class Settings(BaseSettings):
     model_hub_sso_client_id: str = "loom"
     model_hub_public_url: str = "http://127.0.0.1:8000"
     model_hub_session_secret: str = ""
+    # SSO 会话映射成内部人员时授予的角色（逗号分隔；空=不接管 rbac 门控）
+    model_hub_sso_roles: str = "platform_admin"
 
     # Q187 段12 discarded 成品保留期物理清理（docs/20 §6.5 C4 收口，甲案）：默认关。
     # 关闭时第五个 sweep 作业空转返回 0，V1 现有行为一字不变；开启后过

@@ -11,9 +11,6 @@ opt-in shape as the other gated modules.
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
 import json
 import secrets
 import time
@@ -26,10 +23,14 @@ from app.core.db import settings
 
 router = APIRouter(prefix="/api/auth/model-hub", tags=["model-hub-sso"])
 
-STATE_COOKIE = "loom_hub_state"
-SESSION_COOKIE = "loom_hub_session"
-STATE_TTL_SECONDS = 300
-SESSION_TTL_SECONDS = 12 * 3600
+from app.core.model_hub_sso.session import (
+    SESSION_COOKIE,
+    SESSION_TTL_SECONDS,
+    STATE_COOKIE,
+    STATE_TTL_SECONDS,
+    decode_session,
+    encode_session,
+)
 
 
 def _enabled() -> bool:
@@ -50,30 +51,6 @@ def _client() -> SsoClient:
         self_slug=settings.model_hub_sso_client_id,
         redirect_uri=f"{settings.model_hub_public_url.rstrip('/')}/api/auth/model-hub/callback",
     )
-
-
-def _sign(payload: str, secret: str) -> str:
-    return hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
-
-
-def _encode_session(claims: dict, secret: str) -> str:
-    body = base64.urlsafe_b64encode(json.dumps(claims, separators=(",", ":")).encode()).rstrip(b"=").decode()
-    return f"{body}.{_sign(body, secret)}"
-
-
-def _decode_session(raw: str | None, secret: str) -> dict | None:
-    if not raw or "." not in raw:
-        return None
-    body, _, signature = raw.rpartition(".")
-    if not hmac.compare_digest(signature, _sign(body, secret)):
-        return None
-    try:
-        claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
-    except (ValueError, json.JSONDecodeError):
-        return None
-    if not isinstance(claims.get("exp"), int) or claims["exp"] <= int(time.time()):
-        return None
-    return claims
 
 
 @router.get("/login")
@@ -140,7 +117,7 @@ async def callback(request: Request, code: str = "", state: str = "") -> Respons
     response.delete_cookie(STATE_COOKIE, path="/api/auth/model-hub")
     response.set_cookie(
         SESSION_COOKIE,
-        _encode_session(claims, _secret()),
+        encode_session(claims, _secret()),
         max_age=SESSION_TTL_SECONDS,
         httponly=True,
         samesite="lax",
@@ -153,7 +130,7 @@ async def callback(request: Request, code: str = "", state: str = "") -> Respons
 async def me(request: Request) -> JSONResponse:
     if not _enabled():
         raise HTTPException(status_code=404, detail="model-hub SSO is not configured")
-    claims = _decode_session(request.cookies.get(SESSION_COOKIE), _secret())
+    claims = decode_session(request.cookies.get(SESSION_COOKIE), _secret())
     if claims is None:
         return JSONResponse({"detail": "not signed in"}, status_code=401)
     return JSONResponse({"user": {"id": claims["sub"], "email": claims["email"]}, "org": {"id": claims["org"]}})
