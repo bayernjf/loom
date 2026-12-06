@@ -347,15 +347,19 @@ def test_runtime_and_dev_locks_agree_and_cover_every_declared_dependency() -> No
     def norm(spec: str) -> str:
         return re.split(r"[\[<>=!~;]", spec)[0].strip().lower().replace("_", "-")
 
-    # 本地路径依赖（tool.uv.sources 声明为 path）：开发期由 uv 解析，生产将
-    # 改为 git tag 安装（见 model-hub 落码任务 W6/W7），暂不进 pip lock。
+    # model-hub-client 走 tool.uv.sources 的直连源（path 或 git tag），
+    # 由 uv 单独解析、不进 pip lock（lock 是 pip 格式，装不了 git 源）。
+    # path 是本地并排开发态；git tag 是 CI/生产态，两者都按"外部源依赖"排除。
     sources = py.get("tool", {}).get("uv", {}).get("sources", {})
-    local_path_deps = {
-        norm(k) for k, v in sources.items() if isinstance(v, dict) and "path" in v
+    external_source_deps = {
+        norm(k)
+        for k, v in sources.items()
+        if isinstance(v, dict) and ("path" in v or "git" in v)
     }
-    assert local_path_deps == {"model-hub-client"}, (
-        f"unexpected local path deps, update the lock policy: {local_path_deps}"
+    assert external_source_deps == {"model-hub-client"}, (
+        f"unexpected external source deps, update the lock policy: {external_source_deps}"
     )
+    local_path_deps = external_source_deps
 
     base = [norm(d) for d in py["project"]["dependencies"]]
     extras = [norm(d) for extra in py["project"].get("optional-dependencies", {}).values() for d in extra]

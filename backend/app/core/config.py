@@ -123,6 +123,16 @@ class Settings(BaseSettings):
     # 与 actor↔tenant 绑定后置，不受本门控影响；机器端点（Agent Key/A2A）独立鉴权。
     staff_auth_enabled: bool = False
 
+    # model-hub 统一身份（SSO）：默认关。开启后提供 /api/auth/model-hub/*，
+    # 走 hub 的授权码 + PKCE 登录，只在本进程签一个 HMAC 会话 cookie。
+    # 身份权威在 hub；这里不落库、不接管 rbac 门控。
+    model_hub_sso_enabled: bool = False
+    model_hub_url: str = "http://127.0.0.1:8791"
+    model_hub_project_token: str = ""
+    model_hub_sso_client_id: str = "loom"
+    model_hub_public_url: str = "http://127.0.0.1:8000"
+    model_hub_session_secret: str = ""
+
     # Q187 段12 discarded 成品保留期物理清理（docs/20 §6.5 C4 收口，甲案）：默认关。
     # 关闭时第五个 sweep 作业空转返回 0，V1 现有行为一字不变；开启后过
     # content.discard_retention_days 保留窗口、且无任何下游引用（effect_records/
