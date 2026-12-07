@@ -12,8 +12,8 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", env_prefix="LOOM_")
 
-    database_dsn: str = "postgresql+asyncpg://loom:loom@localhost:5432/loom"
-    redis_dsn: str = "redis://localhost:6379/0"
+    database_dsn: str = "postgresql+asyncpg://loom:loom@localhost:8701/loom"
+    redis_dsn: str = "redis://localhost:8702/0"
     s3_endpoint_url: str | None = None
     s3_bucket: str = "loom"
     aws_access_key_id: str | None = None
@@ -128,6 +128,9 @@ class Settings(BaseSettings):
     # 身份权威在 hub；这里不落库、不接管 rbac 门控。
     model_hub_sso_enabled: bool = False
     model_hub_url: str = "http://127.0.0.1:8791"
+    # Browser-reachable hub origin for the SSO authorize redirect; empty means
+    # fall back to model_hub_url (fine only when that URL is browser-reachable).
+    model_hub_sso_hub_public_url: str = ""
     model_hub_project_token: str = ""
     model_hub_sso_client_id: str = "loom"
     model_hub_public_url: str = "http://127.0.0.1:8000"

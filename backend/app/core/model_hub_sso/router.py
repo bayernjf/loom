@@ -44,9 +44,12 @@ def _secret() -> str:
     return secret
 
 
-def _client() -> SsoClient:
+def _client(*, browser: bool = False) -> SsoClient:
+    hub_url = (
+        settings.model_hub_sso_hub_public_url or settings.model_hub_url
+    ) if browser else settings.model_hub_url
     return SsoClient(
-        hub_url=settings.model_hub_url,
+        hub_url=hub_url,
         project_token=settings.model_hub_project_token,
         self_slug=settings.model_hub_sso_client_id,
         redirect_uri=f"{settings.model_hub_public_url.rstrip('/')}/api/auth/model-hub/callback",
@@ -63,7 +66,7 @@ async def login() -> Response:
     payload = base64.urlsafe_b64encode(
         json.dumps({"state": state, "verifier": pkce.verifier, "exp": int(time.time()) + STATE_TTL_SECONDS}).encode()
     ).rstrip(b"=").decode()
-    url = _client().authorize_url(state, code_challenge=pkce.challenge)
+    url = _client(browser=True).authorize_url(state, code_challenge=pkce.challenge)
 
     response = RedirectResponse(url, status_code=302)
     # Lax: the browser comes back from the hub through a top-level navigation.
