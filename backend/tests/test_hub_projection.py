@@ -519,3 +519,83 @@ def test_hub_usage_feature_values_are_in_the_hub_enum():
 
     accepted = {"chat", "stream", "embed", "image", "video", "text"}
     assert set(gateway._HUB_FEATURE_BY_MODALITY.values()) <= accepted
+
+
+class _RejectingHubClient:
+    """Mimics the client's HTTPError path: hub said no, with a body."""
+
+    def __init__(self, code=400, body=b'{"error":{"code":"validation_error"}}'):
+        self.code = code
+        self.body = body
+
+    def report_usage(self, body):
+        import io
+        from urllib.error import HTTPError
+
+        raise HTTPError("http://hub/pub/v1/usage", self.code, "Bad Request", {}, io.BytesIO(self.body))
+
+
+def test_rejected_usage_report_is_an_error_not_a_whisper(_env_hub, monkeypatch, caplog):
+    """4xx 是"我们发错了"，必须是 error 级并带响应体。
+
+    上一轮 loom 的文本用量整整两轮为 0：每次都被 400 拒，然后被
+    `except Exception` 吞成一行 warning。这条测试钉住"不许再吞"。
+    """
+    import logging
+
+    from app.core.model_registry import hub as hub_module
+
+    monkeypatch.setattr(hub_module, "get_hub_client", lambda: _RejectingHubClient())
+    with caplog.at_level(logging.WARNING, logger="app.core.model_registry.hub"):
+        hub_module.report_usage(
+            feature="text",
+            provider="ark",
+            model="doubao-seed-evolving",
+            assignment_id="asn_1",
+            input_tokens=10,
+            output_tokens=5,
+        )
+    records = [r for r in caplog.records if "usage report" in r.message]
+    assert records, "上报失败必须有日志"
+    assert records[0].levelno == logging.ERROR
+    assert "HTTP 400" in records[0].getMessage()
+    assert "validation_error" in records[0].getMessage()
+
+
+def _usage_failed_count(outcome: str) -> float:
+    """Read the counter through render(), which is the only public surface."""
+    from app.core.metrics import business
+
+    needle = f'loom_llm_usage_report_failed_total{{outcome="{outcome}"}}'
+    for line in business.LLM_USAGE_REPORT_FAILED.render():
+        if line.startswith(needle):
+            return float(line.split()[-1])
+    return 0.0
+
+
+def test_usage_report_failures_are_counted(_env_hub, monkeypatch):
+    from app.core.model_registry import hub as hub_module
+
+    before_rejected = _usage_failed_count("rejected")
+    monkeypatch.setattr(hub_module, "get_hub_client", lambda: _RejectingHubClient())
+    hub_module.report_usage(
+        feature="text", provider="ark", model="m", assignment_id="asn_1",
+        input_tokens=1, output_tokens=1,
+    )
+    assert _usage_failed_count("rejected") == before_rejected + 1
+
+
+def test_transport_usage_failure_counts_as_transport(_env_hub, monkeypatch):
+    from app.core.model_registry import hub as hub_module
+
+    class _Offline:
+        def report_usage(self, body):
+            raise ConnectionResetError("boom")
+
+    before = _usage_failed_count("transport")
+    monkeypatch.setattr(hub_module, "get_hub_client", lambda: _Offline())
+    hub_module.report_usage(
+        feature="text", provider="ark", model="m", assignment_id="asn_1",
+        input_tokens=1, output_tokens=1,
+    )
+    assert _usage_failed_count("transport") == before + 1

@@ -25,6 +25,9 @@ from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+from urllib.error import HTTPError
+
+from app.core.metrics.business import record_usage_report_failed
 
 logger = logging.getLogger(__name__)
 
@@ -415,5 +418,25 @@ def report_usage(
         body["quantity"] = quantity
     try:
         client.report_usage(body)
+    except HTTPError as exc:
+        # 4xx = 报文本身不被接受（feature 不在枚举、字段缺失、token 失效）。
+        # 这类**不能静默**：静默一轮就等于这一轮所有记账丢失。
+        detail = ""
+        try:
+            detail = exc.read().decode("utf-8", "replace")[:300]
+        except Exception:  # noqa: BLE001
+            pass
+        record_usage_report_failed("rejected")
+        if 400 <= exc.code < 500:
+            logger.error(
+                "hub rejected usage report: %s %s -> HTTP %s %s",
+                provider,
+                model,
+                exc.code,
+                detail,
+            )
+        else:
+            logger.warning("hub usage report failed: HTTP %s %s", exc.code, detail)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("report usage failed: %s", exc)
+        record_usage_report_failed("transport")
+        logger.warning("hub usage report failed (transport): %s", exc)
