@@ -162,7 +162,7 @@ services:
       # handoff/README 已要求"部署须给前端配"，此前未转发 ⇒ 容器里客户内容页与导出面恒 401。
       LOOM_CLIENT_TOKEN: ${LOOM_CLIENT_TOKEN:-}
       LOOM_AGENT_KEY: ${LOOM_AGENT_KEY:-}
-    ports: ["3031:3000"]
+    ports: ["3000:3000"]
     depends_on:
       backend: {condition: service_healthy}
     restart: unless-stopped

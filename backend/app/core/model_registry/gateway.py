@@ -489,7 +489,7 @@ def _report_hub_usage(
         return
     try:
         hub.report_usage(
-            feature=scene,
+            feature=_hub_feature(scene),
             provider=runtime.provider,
             model=runtime.model_code,
             assignment_id=runtime.assignment_id,
@@ -498,6 +498,21 @@ def _report_hub_usage(
         )
     except Exception:  # noqa: BLE001
         logger.warning("hub usage report failed for scene=%s", scene, exc_info=True)
+
+
+#: hub 的 `feature` 是低基数看板标签，contract 里是封闭枚举（未知标签直接
+#: 400 拒绝，以免同名碎片化成本图）。本仓的 scene 是大写技能名，直接发会
+#: 被拒，因此按模态归并到已登记的四个标签；scene 维度的细分留在本仓审计。
+_HUB_FEATURE_BY_MODALITY = {
+    "text": "text",
+    "image": "image",
+    "video": "video",
+    "embedding": "embed",
+}
+
+
+def _hub_feature(scene: str) -> str:
+    return _HUB_FEATURE_BY_MODALITY.get(hub.scene_modality(scene), "text")
 
 
 

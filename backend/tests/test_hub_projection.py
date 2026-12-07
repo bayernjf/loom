@@ -495,3 +495,27 @@ async def test_report_usage_text_tokens(_env_hub, monkeypatch):
     assert body["input_tokens"] == 100
     assert body["output_tokens"] == 50
     assert "quantity" not in body
+
+
+def test_gateway_reports_a_feature_the_hub_accepts():
+    """hub 的 feature 是封闭枚举，本仓 scene 名直接发会被 400 拒。
+
+    gateway 侧必须按模态归并到已登记标签，否则上报静默丢事件——这一条
+    就是上线前 loom 全部文本场景 0 事件的根因。
+    """
+    from app.core.model_registry import gateway
+
+    assert gateway._hub_feature("ARTICLE-GEN") == "text"
+    assert gateway._hub_feature("CAT-RECOG") == "text"
+    assert gateway._hub_feature("ATOM-AFFINITY") == "embed"  # 该场景是 embedding
+    assert gateway._hub_feature("VIDEO-GEN") == "video"
+    # 未登记模态的场景按 text 归并，而不是把 scene 名当标签发出去
+    assert gateway._hub_feature("IMAGE-GEN") == "text"
+
+
+def test_hub_usage_feature_values_are_in_the_hub_enum():
+    """这五个标签必须同时存在于 hub 的 USAGE_FEATURES，否则仍是 400。"""
+    from app.core.model_registry import gateway
+
+    accepted = {"chat", "stream", "embed", "image", "video", "text"}
+    assert set(gateway._HUB_FEATURE_BY_MODALITY.values()) <= accepted
