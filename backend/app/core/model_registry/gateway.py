@@ -4,6 +4,7 @@
 通道落 pending_review，AI 不静默生效；本模块不碰任何业务 Gate。
 """
 
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -19,6 +20,8 @@ from app.core.metrics.business import (
     record_budget_blocked,
 )
 from app.core.model_registry import crypto, drivers, hub, seeds
+
+logger = logging.getLogger(__name__)
 from app.core.model_registry.models import (
     AIModel,
     AIModelKey,
@@ -456,7 +459,7 @@ async def invoke(session: AsyncSession, scene: str, variables: dict) -> Invocati
     except drivers.DriverError as exc:
         raise GenerationUpstreamError(str(exc)) from exc
 
-    return Invocation(
+    invocation = Invocation(
         model_id=runtime.model_id,
         model_code=runtime.model_code,
         provider=runtime.provider,
@@ -467,6 +470,35 @@ async def invoke(session: AsyncSession, scene: str, variables: dict) -> Invocati
         output_cost=_cost(runtime.output_price, result.output_tokens),
         currency_code=runtime.currency_code,
     )
+    _report_hub_usage(runtime, scene, result.input_tokens, result.output_tokens)
+    return invocation
+
+
+def _report_hub_usage(
+    runtime: RuntimeModel,
+    scene: str,
+    input_tokens: int,
+    output_tokens: int,
+) -> None:
+    """把一次调用回报给 hub（fire-and-forget，失败静默）。
+
+    只有 hub 投影来的模型带 assignment_id；走旧 ai_scene_routes 的路径为空，
+    不上报——那部分是用户自己的 key，记账归产品侧。
+    """
+    if not runtime.assignment_id:
+        return
+    try:
+        hub.report_usage(
+            feature=scene,
+            provider=runtime.provider,
+            model=runtime.model_code,
+            assignment_id=runtime.assignment_id,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("hub usage report failed for scene=%s", scene, exc_info=True)
+
 
 
 async def embed(session: AsyncSession, scene: str, texts: list[str]) -> EmbeddingInvocation:
@@ -499,7 +531,7 @@ async def embed(session: AsyncSession, scene: str, texts: list[str]) -> Embeddin
     except drivers.DriverError as exc:
         raise GenerationUpstreamError(str(exc)) from exc
 
-    return EmbeddingInvocation(
+    invocation = EmbeddingInvocation(
         model_id=runtime.model_id,
         model_code=runtime.model_code,
         provider=runtime.provider,
@@ -508,6 +540,8 @@ async def embed(session: AsyncSession, scene: str, texts: list[str]) -> Embeddin
         input_cost=_cost(runtime.input_price, result.input_tokens),
         currency_code=runtime.currency_code,
     )
+    _report_hub_usage(runtime, scene, result.input_tokens, 0)
+    return invocation
 
 
 async def resolve_video_route(session: AsyncSession, scene: str) -> RuntimeModel:
