@@ -123,7 +123,7 @@ services:
       LOOM_MODEL_HUB_PROJECT_TOKEN: ${MODEL_HUB_TOKEN:-}
       LOOM_MODEL_HUB_SSO_ENABLED: ${LOOM_MODEL_HUB_SSO_ENABLED:-false}
       LOOM_MODEL_HUB_SSO_HUB_PUBLIC_URL: ${MODEL_HUB_PUBLIC_URL:-}
-      LOOM_MODEL_HUB_PUBLIC_URL: ${LOOM_MODEL_HUB_PUBLIC_URL:-http://127.0.0.1:3032}
+      LOOM_MODEL_HUB_PUBLIC_URL: ${LOOM_MODEL_HUB_PUBLIC_URL:-http://127.0.0.1:3031}
       LOOM_MODEL_HUB_SESSION_SECRET: ${LOOM_MODEL_HUB_SESSION_SECRET:-}
       # 知识增强（2026-11-14 owner 决策常开）：复用同一个 loom 项目 token（其项目已含
       # embed 与 knowledge 文档，同一 mh_ 凭据同时覆盖模型与知识库两条面）。knowledge.py
@@ -138,10 +138,9 @@ services:
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-loom-backend}
       DEPLOY_ENV: ${DEPLOY_ENV:-local}
     expose: ["8000"]
-    # SSO 的 authorize 回调是一次浏览器导航，必须落在宿主机可达的端口上。
-    # 3032 就是 README 里 backend 的本地端口，也正好是 LOOM_MODEL_HUB_PUBLIC_URL
-    # 的默认值；此前只 expose 不映射，回调地址在浏览器里打不开。
-    ports: ["127.0.0.1:3032:8000"]
+    # SSO 回调不进 backend 自己的端口：浏览器只认前端 3031，回调路径由
+    # next.config 的 rewrite 转给 backend（契约测试要求 backend 是唯一不暴露
+    # 宿主端口的服务，见 tests/unit/test_gateway_surface_contract.py）。
     # W6-1: backend 须经 tier0-net 访问 model-hub（http://model-hub:8791）。
     # 不加入则 MODEL_HUB_URL 的 DNS 名不可解析，投影同步静默回退旧缓存。
     networks: [default, tier0-net]
