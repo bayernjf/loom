@@ -1377,5 +1377,11 @@
       "errMissingRole": "管理端角色未配置 operations/platform_admin",
       "emptyAction": "刷新候选"
     }
+  },
+  "auth": {
+    "title": "用统一身份登录",
+    "intro": "loom 的身份由 model-hub 统一管理。点击下方按钮会跳到 model-hub 的登录页，授权后再回到这里。",
+    "submit": "前往 model-hub 登录",
+    "hint": "如果按钮跳转后提示 Not Found，说明后端还没打开 LOOM_MODEL_HUB_SSO_ENABLED，可先用运营令牌登录管理端。"
   }
 }
