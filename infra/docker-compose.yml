@@ -138,6 +138,10 @@ services:
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-loom-backend}
       DEPLOY_ENV: ${DEPLOY_ENV:-local}
     expose: ["8000"]
+    # SSO 的 authorize 回调是一次浏览器导航，必须落在宿主机可达的端口上。
+    # 3032 就是 README 里 backend 的本地端口，也正好是 LOOM_MODEL_HUB_PUBLIC_URL
+    # 的默认值；此前只 expose 不映射，回调地址在浏览器里打不开。
+    ports: ["127.0.0.1:3032:8000"]
     # W6-1: backend 须经 tier0-net 访问 model-hub（http://model-hub:8791）。
     # 不加入则 MODEL_HUB_URL 的 DNS 名不可解析，投影同步静默回退旧缓存。
     networks: [default, tier0-net]
