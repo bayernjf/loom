@@ -96,7 +96,7 @@ docker compose --env-file infra/.env -f infra/docker-compose.yml up -d postgres 
 cp backend/.env.example backend/.env
 cd backend
 .venv/bin/alembic upgrade head
-.venv/bin/python -m uvicorn app.main:app --port 8000
+.venv/bin/python -m uvicorn app.main:app --port 3032
 
 # 前端（另开一个终端，从仓库根起）
 cd frontend
@@ -104,7 +104,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-> `backend/.env.example` 的 DSN 默认就指向 `localhost:5432` 的 `loom/loom`，与上面这条 compose 链对齐。`LOOM_MASTER_KEY` 是出站供应商 Key 的加密主密钥——容器形态下空值会让 entrypoint 直接 `exit 1`（本机跑 uvicorn 不强制，但要调真模型就得给）。
+> `backend/.env.example` 的 DSN 默认就指向 `localhost:8701` 的 `loom/loom`，与上面这条 compose 链对齐。`LOOM_MASTER_KEY` 是出站供应商 Key 的加密主密钥——容器形态下空值会让 entrypoint 直接 `exit 1`（本机跑 uvicorn 不强制，但要调真模型就得给）。
 
 - C1 自动识别 worker（Q376，默认关闭）：消费停留在 `ai_recognizing` 的 intake，产出仍落 `pending_review` 走人工 Gate；已有 c1 候选（含人工驳回）不重跑。容器形态在 `infra/.env` 设 `LOOM_C1_WORKER_ENABLED=true`；不经容器时可单跑 `cd backend && .venv/bin/python scripts/c1_worker.py --once`（或 `--watch --interval 60`）。**容器 worker 与 sidecar 二选一，不要同时开**；真模型会自动花 token，未配 key 时 `CAT-RECOG` 走 synthetic 路由。
 
@@ -211,8 +211,8 @@ loom/
 | `caddy`（gateway overlay） | 唯一对外应用口；TLS 终结，放行 `/api/*`·顶层 `POST /mcp`·`/.well-known/*`，404 拦 `/docs`·`/redoc`·`/openapi.json`·`/healthz`·`/metrics` | 80/443 |
 | `frontend` | Next.js standalone，管理台＋客户界面（服务端取数） | 3000（叠 gateway 时被收回内网） |
 | `backend` | FastAPI 单进程模块化单体（调度器与各 worker 按 env 门控启停） | 不发布，仅 `expose: 8000` |
-| `postgres` | `pgvector/pgvector:pg16`，WAL 归档已开 | `127.0.0.1:5432` |
-| `redis` | 缓存／Streams 队列／分布式锁 | `127.0.0.1:6379` |
+| `postgres` | `pgvector/pgvector:pg16`，WAL 归档已开 | `127.0.0.1:8701` |
+| `redis` | 缓存／Streams 队列／分布式锁 | `127.0.0.1:8702` |
 | `minio` | S3 兼容对象存储（原片留档＋WAL 与基础备份归档） | `127.0.0.1:9000`·`9001` |
 | `db-backup`／`db-basebackup`／`wal-archiver` | 每日 pg_dump＋7 天保留／周期基础备份／WAL 推对象存储 | 无 |
 | `watchdog` | 探活＋可选 webhook 告警投递（含转发 Prometheus firing） | 无 |

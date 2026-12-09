@@ -47,7 +47,7 @@ export class ApiError extends Error {
   }
 }
 
-const API_BASE = (process.env.LOOM_API_BASE_URL ?? "http://localhost:8000").replace(/\/+$/, "");
+const API_BASE = (process.env.LOOM_API_BASE_URL ?? "http://localhost:3032").replace(/\/+$/, "");
 
 export const CURRENT_TENANT_ID = process.env.LOOM_TENANT_ID ?? "";
 
