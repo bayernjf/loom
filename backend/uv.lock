@@ -933,7 +933,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=44.0" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.28" },
-    { name = "model-hub-client", editable = "../../model-hub/clients/python" },
+    { name = "model-hub-client", git = "https://github.com/bayernjf/model-hub.git?subdirectory=clients%2Fpython&tag=python-client-v0.3.0" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.13" },
     { name = "openpyxl", specifier = ">=3.1.5" },
     { name = "opentelemetry-api", specifier = ">=1.45" },
@@ -1030,11 +1030,8 @@ wheels = [
 
 [[package]]
 name = "model-hub-client"
-version = "0.2.0"
-source = { editable = "../../model-hub/clients/python" }
-
-[package.metadata]
-provides-extras = ["test"]
+version = "0.3.0"
+source = { git = "https://github.com/bayernjf/model-hub.git?subdirectory=clients%2Fpython&tag=python-client-v0.3.0#d764a436887df6782a60e48e40301d4bdf20d24f" }
 
 [[package]]
 name = "mypy"

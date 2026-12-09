@@ -11,6 +11,7 @@ from app.core.a2a.router import router as a2a_router
 from app.core.api_keys.router import router as agent_keys_router
 from app.core.change_ledger.router import router as change_ledger_router
 from app.core.client_auth.router import router as client_auth_router
+from app.core.model_hub_sso.router import router as model_hub_sso_router
 from app.core.compliance_wordlist.router import router as wordlist_router
 from app.core.config_center.broadcast import ConfigBroadcastSubscriber
 from app.core.config_center.cache import config_cache
@@ -271,6 +272,7 @@ app.include_router(restock_router)
 app.include_router(agent_keys_router)
 app.include_router(staff_auth_router)
 app.include_router(client_auth_router)
+app.include_router(model_hub_sso_router)
 app.include_router(tenants_router)
 app.include_router(customer_router)
 app.include_router(atom_router)

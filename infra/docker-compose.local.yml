@@ -1,0 +1,13 @@
+# Local-only overlay. The base file keeps the deployment contract (the frontend
+# publishes 3000:3000), but on this machine :3000 belongs to job-agent, so the
+# local stack moves the frontend to 3031 instead.
+#
+# The callback URL has to match the port the browser is already on, which is why
+# the overlay also pins LOOM_MODEL_HUB_PUBLIC_URL. Use with:
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
+services:
+  frontend:
+    ports: !override
+      - "127.0.0.1:3031:3000"
+    environment:
+      LOOM_MODEL_HUB_PUBLIC_URL: http://127.0.0.1:3031

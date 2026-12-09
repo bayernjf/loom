@@ -195,3 +195,11 @@
     transition: none;
   }
 }
+
+/* 顶栏右侧的当前统一身份；未登录时不渲染，因此不占位。 */
+.identity {
+  margin-left: auto;
+  color: var(--color-text-secondary);
+  font-weight: 400;
+  font-size: var(--font-size-sm);
+}

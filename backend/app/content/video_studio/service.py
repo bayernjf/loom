@@ -644,7 +644,8 @@ async def _sync_one(
         from app.core.model_registry import hub
 
         hub.report_usage(
-            feature=VIDEO_GEN_SCENE,
+            # hub 的 feature 是封闭枚举（未知标签 400 拒），场景名不能直接发。
+            feature="video",
             provider=route.provider,
             model=route.model_code,
             assignment_id=route.assignment_id,

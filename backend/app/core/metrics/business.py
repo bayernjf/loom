@@ -52,6 +52,11 @@ LLM_BUDGET_BLOCKED = Counter(
     "Model calls refused by the daily budget hard stop, by scene.",
     ("scene",),
 )
+LLM_USAGE_REPORT_FAILED = Counter(
+    "loom_llm_usage_report_failed_total",
+    "Usage reports the hub did not accept, by outcome (rejected | transport).",
+    ("outcome",),
+)
 LLM_UPSTREAM_DURATION = Histogram(
     "loom_llm_upstream_duration_seconds",
     "Round-trip duration of a driver call to a model provider.",
@@ -123,6 +128,17 @@ def record_lock_lost(lock: str) -> None:
 
 def record_budget_blocked(scene: str) -> None:
     LLM_BUDGET_BLOCKED.inc(scene=scene)
+
+
+def record_usage_report_failed(outcome: str) -> None:
+    """hub 没接住一次用量上报。
+
+    `rejected` 是 4xx——我们发错了（字段、枚举、token），属于配置缺陷，必须让
+    人看见；`transport` 是网络/5xx，属于瞬时，趋势变坏才值得看。分两档而不是
+    一律静默，是因为 loom 的文本用量曾经整整两轮为 0：全部上报都被 400 拒，
+    然后被 `except Exception` 吞成一行 warning，没有计数、没人发现。
+    """
+    LLM_USAGE_REPORT_FAILED.inc(outcome=outcome)
 
 
 def set_stream_depth(stream: str, group: str, pending: int, length: int) -> None:

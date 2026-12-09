@@ -12,8 +12,8 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", env_prefix="LOOM_")
 
-    database_dsn: str = "postgresql+asyncpg://loom:loom@localhost:5432/loom"
-    redis_dsn: str = "redis://localhost:6379/0"
+    database_dsn: str = "postgresql+asyncpg://loom:loom@localhost:8701/loom"
+    redis_dsn: str = "redis://localhost:8702/0"
     s3_endpoint_url: str | None = None
     s3_bucket: str = "loom"
     aws_access_key_id: str | None = None
@@ -122,6 +122,21 @@ class Settings(BaseSettings):
     # 角色为准，忽略自报 roles（无令牌 401、角色不足 403、自报提权无效）。客户侧身份
     # 与 actor↔tenant 绑定后置，不受本门控影响；机器端点（Agent Key/A2A）独立鉴权。
     staff_auth_enabled: bool = False
+
+    # model-hub 统一身份（SSO）：默认关。开启后提供 /api/auth/model-hub/*，
+    # 走 hub 的授权码 + PKCE 登录，只在本进程签一个 HMAC 会话 cookie。
+    # 身份权威在 hub；这里不落库、不接管 rbac 门控。
+    model_hub_sso_enabled: bool = False
+    model_hub_url: str = "http://127.0.0.1:8791"
+    # Browser-reachable hub origin for the SSO authorize redirect; empty means
+    # fall back to model_hub_url (fine only when that URL is browser-reachable).
+    model_hub_sso_hub_public_url: str = ""
+    model_hub_project_token: str = ""
+    model_hub_sso_client_id: str = "loom"
+    model_hub_public_url: str = "http://127.0.0.1:8000"
+    model_hub_session_secret: str = ""
+    # SSO 会话映射成内部人员时授予的角色（逗号分隔；空=不接管 rbac 门控）
+    model_hub_sso_roles: str = "platform_admin"
 
     # Q187 段12 discarded 成品保留期物理清理（docs/20 §6.5 C4 收口，甲案）：默认关。
     # 关闭时第五个 sweep 作业空转返回 0，V1 现有行为一字不变；开启后过

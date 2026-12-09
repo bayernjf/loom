@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-12-03
+> 最近同步：2026-12-06
 
 <!-- tier0:todos v1 -->
 | id | title | status | priority | owner | next | evidence | updated |
@@ -16,6 +16,8 @@
 | LM-01 | `doubao-seed-1-6` 切换 | planned | p3 | external | 可选模型升级：当前 Loom 已用 `doubao-seed-evolving` 跑通 ARTICLE-GEN / SEMANTIC-CHECK / QC；arkcli SSO 后再说，不阻塞 MVP | `loom/handoff.md` | 2026-12-03 |
 | LM-02 | 客户侧真实认证 / 租户绑定（V2 第一项） | planned | p3 | self | 后置：客户登录页与租户绑定；本地自用可后置 | `loom/README.md` | 2026-12-03 |
 <!-- /tier0:todos -->
+
+> 2026-12-06 文档同步：`docs/32` / `docs/33` 的状态行已改为「synthetic 起步已落、主体仍待业务口径」；L-05/L-06/L-08 的 blocked/prod 结论不变。
 
 > 2026-12-03 blocker 分层：`L-05` / `L-06` / `L-08` = `prod`（完整版业务口径，挡对外/上生产，不挡本地核心闭环）；`LM-01` / `LM-02` 为 planned 后置。跨 Tier 汇总见 `bayjf/docs/TIER-BLOCKERS.md`。
 

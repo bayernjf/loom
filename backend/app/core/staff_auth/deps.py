@@ -17,7 +17,7 @@
 from collections.abc import AsyncGenerator
 from typing import Any, cast
 
-from fastapi import Depends, Header
+from fastapi import Cookie, Depends, Header
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.actor import Actor
@@ -29,6 +29,10 @@ from app.core.identity import (
 )
 from app.core.rbac import NotAuthenticated, PermissionDenied
 from app.core.staff_auth import service
+from app.core.model_hub_sso.session import (
+    SESSION_COOKIE as HUB_SESSION_COOKIE,
+    decode_session as decode_hub_session,
+)
 from app.core.staff_auth.context import (
     get_current_staff,
     reset_current_staff,
@@ -51,9 +55,31 @@ async def get_auth_session(
         yield session
 
 
+def hub_sso_actor(raw: str | None) -> Actor | None:
+    """把 model-hub SSO 会话 cookie 映射成内部人员；不该接管时返回 None。
+
+    只在 ``model_hub_sso_enabled`` 且配了 session secret 与角色时才生效——
+    默认关闭，门控关时调用方也不会走到这里。
+    """
+    if not settings.model_hub_sso_enabled:
+        return None
+    roles = [r.strip() for r in (settings.model_hub_sso_roles or "").split(",") if r.strip()]
+    if not roles:
+        return None
+    claims = decode_hub_session(raw, settings.model_hub_session_secret or None)
+    if not claims:
+        return None
+    sub = claims.get("sub")
+    if not isinstance(sub, str) or not sub:
+        return None
+    # 前缀标明身份来源，审计里能区分"staff PAT"与"hub SSO"。
+    return Actor(id=f"model-hub:{sub}", roles=roles)
+
+
 async def staff_auth_context(
     authorization: str | None = Header(default=None),
     auth_session: AsyncSession | None = Depends(get_auth_session),
+    hub_session: str | None = Cookie(default=None, alias=HUB_SESSION_COOKIE),
 ) -> None:
     # 每个请求从"无凭证"起步：即便 ASGI 实现复用了同一 context 副本，也不会有
     # 上一请求的凭证泄漏进本请求的审计。
@@ -63,6 +89,12 @@ async def staff_auth_context(
     reset_verified_credential()
     reset_current_staff()
     if not settings.staff_auth_enabled:
+        return
+    # 统一身份腿：hub SSO 会话（浏览器）与 staff PAT（脚本）等价，先到先得。
+    hub_actor = hub_sso_actor(hub_session)
+    if hub_actor is not None:
+        set_current_staff(hub_actor)
+        set_verified_credential(hub_actor, CREDENTIAL_STAFF)
         return
     token = service.parse_bearer(authorization)
     if not token or not service.is_staff_token(token):

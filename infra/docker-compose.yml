@@ -25,7 +25,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-loom}
     # Q200 #33：数据口只绑宿主回环，不再向局域网/公网暴露（本机 psql 仍可达）。
-    ports: ["127.0.0.1:5432:5432"]
+    ports: ["127.0.0.1:8701:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
       - walarchive:/wal-archive
@@ -51,7 +51,7 @@ services:
   redis:
     image: redis:7
     # Q200 #33：同 postgres，数据口只绑宿主回环。
-    ports: ["127.0.0.1:6379:6379"]
+    ports: ["127.0.0.1:8702:6379"]
     volumes: [redisdata:/data]
     healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 3s, retries: 10}
     # Q200 #33：同 postgres。
@@ -117,6 +117,14 @@ services:
       # 此前只写在 backend/.env.shell（直读 os.environ 的非容器路径），容器里从未转发。
       MODEL_HUB_URL: ${MODEL_HUB_URL:-}
       MODEL_HUB_TOKEN: ${MODEL_HUB_TOKEN:-}
+      # SSO settings use the LOOM_ prefix (pydantic env_prefix). Keep the
+      # internal hub URL and the browser-facing authorize origin separate.
+      LOOM_MODEL_HUB_URL: ${MODEL_HUB_URL:-}
+      LOOM_MODEL_HUB_PROJECT_TOKEN: ${MODEL_HUB_TOKEN:-}
+      LOOM_MODEL_HUB_SSO_ENABLED: ${LOOM_MODEL_HUB_SSO_ENABLED:-false}
+      LOOM_MODEL_HUB_SSO_HUB_PUBLIC_URL: ${MODEL_HUB_PUBLIC_URL:-}
+      LOOM_MODEL_HUB_PUBLIC_URL: ${LOOM_MODEL_HUB_PUBLIC_URL:-http://127.0.0.1:3031}
+      LOOM_MODEL_HUB_SESSION_SECRET: ${LOOM_MODEL_HUB_SESSION_SECRET:-}
       # 知识增强（2026-11-14 owner 决策常开）：复用同一个 loom 项目 token（其项目已含
       # embed 与 knowledge 文档，同一 mh_ 凭据同时覆盖模型与知识库两条面）。knowledge.py
       # 直读 os.environ 的 LOOM_KNOWLEDGE_*，这里把已转发的 MODEL_HUB_* 映射过去，避免在
@@ -130,6 +138,9 @@ services:
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-loom-backend}
       DEPLOY_ENV: ${DEPLOY_ENV:-local}
     expose: ["8000"]
+    # SSO 回调不进 backend 自己的端口：浏览器只认前端 3031，回调路径由
+    # next.config 的 rewrite 转给 backend（契约测试要求 backend 是唯一不暴露
+    # 宿主端口的服务，见 tests/unit/test_gateway_surface_contract.py）。
     # W6-1: backend 须经 tier0-net 访问 model-hub（http://model-hub:8791）。
     # 不加入则 MODEL_HUB_URL 的 DNS 名不可解析，投影同步静默回退旧缓存。
     networks: [default, tier0-net]

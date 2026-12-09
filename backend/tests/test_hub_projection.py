@@ -495,3 +495,107 @@ async def test_report_usage_text_tokens(_env_hub, monkeypatch):
     assert body["input_tokens"] == 100
     assert body["output_tokens"] == 50
     assert "quantity" not in body
+
+
+def test_gateway_reports_a_feature_the_hub_accepts():
+    """hub 的 feature 是封闭枚举，本仓 scene 名直接发会被 400 拒。
+
+    gateway 侧必须按模态归并到已登记标签，否则上报静默丢事件——这一条
+    就是上线前 loom 全部文本场景 0 事件的根因。
+    """
+    from app.core.model_registry import gateway
+
+    assert gateway._hub_feature("ARTICLE-GEN") == "text"
+    assert gateway._hub_feature("CAT-RECOG") == "text"
+    assert gateway._hub_feature("ATOM-AFFINITY") == "embed"  # 该场景是 embedding
+    assert gateway._hub_feature("VIDEO-GEN") == "video"
+    # 未登记模态的场景按 text 归并，而不是把 scene 名当标签发出去
+    assert gateway._hub_feature("IMAGE-GEN") == "text"
+
+
+def test_hub_usage_feature_values_are_in_the_hub_enum():
+    """这五个标签必须同时存在于 hub 的 USAGE_FEATURES，否则仍是 400。"""
+    from app.core.model_registry import gateway
+
+    accepted = {"chat", "stream", "embed", "image", "video", "text"}
+    assert set(gateway._HUB_FEATURE_BY_MODALITY.values()) <= accepted
+
+
+class _RejectingHubClient:
+    """Mimics the client's HTTPError path: hub said no, with a body."""
+
+    def __init__(self, code=400, body=b'{"error":{"code":"validation_error"}}'):
+        self.code = code
+        self.body = body
+
+    def report_usage(self, body):
+        import io
+        from urllib.error import HTTPError
+
+        raise HTTPError("http://hub/pub/v1/usage", self.code, "Bad Request", {}, io.BytesIO(self.body))
+
+
+def test_rejected_usage_report_is_an_error_not_a_whisper(_env_hub, monkeypatch, caplog):
+    """4xx 是"我们发错了"，必须是 error 级并带响应体。
+
+    上一轮 loom 的文本用量整整两轮为 0：每次都被 400 拒，然后被
+    `except Exception` 吞成一行 warning。这条测试钉住"不许再吞"。
+    """
+    import logging
+
+    from app.core.model_registry import hub as hub_module
+
+    monkeypatch.setattr(hub_module, "get_hub_client", lambda: _RejectingHubClient())
+    with caplog.at_level(logging.WARNING, logger="app.core.model_registry.hub"):
+        hub_module.report_usage(
+            feature="text",
+            provider="ark",
+            model="doubao-seed-evolving",
+            assignment_id="asn_1",
+            input_tokens=10,
+            output_tokens=5,
+        )
+    records = [r for r in caplog.records if "usage report" in r.message]
+    assert records, "上报失败必须有日志"
+    assert records[0].levelno == logging.ERROR
+    assert "HTTP 400" in records[0].getMessage()
+    assert "validation_error" in records[0].getMessage()
+
+
+def _usage_failed_count(outcome: str) -> float:
+    """Read the counter through render(), which is the only public surface."""
+    from app.core.metrics import business
+
+    needle = f'loom_llm_usage_report_failed_total{{outcome="{outcome}"}}'
+    for line in business.LLM_USAGE_REPORT_FAILED.render():
+        if line.startswith(needle):
+            return float(line.split()[-1])
+    return 0.0
+
+
+def test_usage_report_failures_are_counted(_env_hub, monkeypatch):
+    from app.core.model_registry import hub as hub_module
+
+    before_rejected = _usage_failed_count("rejected")
+    monkeypatch.setattr(hub_module, "get_hub_client", lambda: _RejectingHubClient())
+    hub_module.report_usage(
+        feature="text", provider="ark", model="m", assignment_id="asn_1",
+        input_tokens=1, output_tokens=1,
+    )
+    assert _usage_failed_count("rejected") == before_rejected + 1
+
+
+def test_transport_usage_failure_counts_as_transport(_env_hub, monkeypatch):
+    from app.core.model_registry import hub as hub_module
+
+    class _Offline:
+        def report_usage(self, body):
+            raise ConnectionResetError("boom")
+
+    before = _usage_failed_count("transport")
+    monkeypatch.setattr(hub_module, "get_hub_client", lambda: _Offline())
+    hub_module.report_usage(
+        feature="text", provider="ark", model="m", assignment_id="asn_1",
+        input_tokens=1, output_tokens=1,
+    )
+    assert _usage_failed_count("transport") == before + 1

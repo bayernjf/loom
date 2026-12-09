@@ -27,7 +27,7 @@ COPY runtime/ /runtime/
 # installs via the Tsinghua mirror whose wheels hash-identically to PyPI.
 RUN pip install --index-url https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.lock \
  && pip install --index-url https://pypi.tuna.tsinghua.edu.cn/simple \
-      "model-hub-client @ git+https://github.com/bayernjf/model-hub.git@v0.2.0#subdirectory=clients/python" \
+      "model-hub-client @ git+https://github.com/bayernjf/model-hub.git@python-client-v0.3.0#subdirectory=clients/python" \
  && pip install . --no-deps \
  && python -c "from model_hub_client import ModelHubClient"
 

@@ -60,7 +60,7 @@ if config.config_file_name is not None:
 # Secrets/DSN only via environment (docs/15 §4); no credentials in the repo.
 database_dsn = os.environ.get(
     "LOOM_DATABASE_DSN",
-    "postgresql+asyncpg://loom:loom@localhost:5432/loom",
+    "postgresql+asyncpg://loom:loom@localhost:8701/loom",
 )
 config.set_main_option("sqlalchemy.url", database_dsn)
 

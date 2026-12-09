@@ -301,6 +301,9 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.gateway.yml config -q
           # 本地 dogfood overlay（backend 回环端口），只验可解析、不参与部署。
           docker compose -f docker-compose.yml -f docker-compose.dogfood.yml config -q
+          # 本机开发 overlay（前端挪到 3031，避开 job-agent 的 :3000），
+          # 只验可解析；部署不带它。
+          docker compose -f docker-compose.yml -f docker-compose.local.yml config -q
           docker compose -f docker-compose.yml -f docker-compose.staging.yml \
             -f docker-compose.ha.yml config -q
           # b) opt-in overlay 叠进来后仍得是一个合法 project：护栏只约束 -f 进来的人，
