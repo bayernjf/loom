@@ -15,6 +15,7 @@
 | L-13 | 段 12 视频转写 / 成片复检 | planned | p2 | self | 视视频是否为主产出决定优先级；Q59③④ 规则集待业务/法审校准 | `loom/docs/27_立项差距与待办_2026-11-23.md` | 2026-11-25 |
 | LM-01 | `doubao-seed-1-6` 切换 | planned | p3 | external | 可选模型升级：当前 Loom 已用 `doubao-seed-evolving` 跑通 ARTICLE-GEN / SEMANTIC-CHECK / QC；arkcli SSO 后再说，不阻塞 MVP | `loom/handoff.md` | 2026-12-03 |
 | LM-02 | 客户侧真实认证 / 租户绑定（V2 第一项） | planned | p3 | self | 后置：客户登录页与租户绑定；本地自用可后置 | `loom/README.md` | 2026-12-03 |
+| L-14 | CI 4 个 job 常红（自 2026-12-07 起） | open | p2 | self | ① `Fullchain e2e` 与 `Real infra gate` 均卡在 `ModuleNotFoundError: No module named 'model_hub_client'`（`backend/app/main.py:14`），CI 环境未安装该包 → 需在 workflow 装 client 或用 marker 隔离；② `Ruff lint` 4 errors：`app/core/model_registry/gateway.py:499`、`app/core/model_registry/hub.py:427`、`app/core/staff_auth/deps.py:17`、`app/main.py:1`；③ `Coverage diff gate` 因 `coverage.json missing` 直接判红，pytest 阶段需先产出该文件 | `gh run 48213216703`（2026-12-09，四类失败同现）、`gh run 47846282958`（2026-12-07，同样 job 同样步骤） | 2026-12-09 |
 <!-- /tier0:todos -->
 
 > 2026-12-06 文档同步：`docs/32` / `docs/33` 的状态行已改为「synthetic 起步已落、主体仍待业务口径」；L-05/L-06/L-08 的 blocked/prod 结论不变。
