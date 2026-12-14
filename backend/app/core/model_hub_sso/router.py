@@ -117,9 +117,9 @@ async def callback(request: Request, code: str = "", state: str = "") -> Respons
         "org": tokens.org.get("id", ""),
         "exp": int(time.time()) + SESSION_TTL_SECONDS,
     }
-    response = RedirectResponse("/", status_code=302)
-    response.delete_cookie(STATE_COOKIE, path="/api/auth/model-hub")
-    response.set_cookie(
+    redirect = RedirectResponse("/", status_code=302)
+    redirect.delete_cookie(STATE_COOKIE, path="/api/auth/model-hub")
+    redirect.set_cookie(
         SESSION_COOKIE,
         encode_session(claims, _secret()),
         max_age=SESSION_TTL_SECONDS,
@@ -127,7 +127,7 @@ async def callback(request: Request, code: str = "", state: str = "") -> Respons
         samesite="lax",
         path="/",
     )
-    return response
+    return redirect
 
 
 @router.get("/me")

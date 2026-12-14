@@ -98,3 +98,56 @@ def test_hub_session_ignored_when_disabled_or_empty_roles(monkeypatch: pytest.Mo
     # 篡改票据
     monkeypatch.setattr(settings, "model_hub_session_secret", "s3cret")
     assert hub_sso_actor(raw[:-2] + "AA") is None
+
+@pytest.mark.asyncio
+async def test_callback_exchanges_code_and_sets_session_cookie(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """有效 state + code 必须 302 回首页并写入签名会话 cookie。"""
+    import base64
+    import json
+    from types import SimpleNamespace
+
+    from starlette.requests import Request
+
+    from app.core.model_hub_sso import router as sso_router
+    from app.core.model_hub_sso.session import SESSION_COOKIE, STATE_COOKIE
+
+    state = "state-1"
+    payload = (
+        base64.urlsafe_b64encode(
+            json.dumps(
+                {"state": state, "verifier": "verifier-1", "exp": int(time.time()) + 60}
+            ).encode()
+        )
+        .rstrip(b"=")
+        .decode()
+    )
+
+    class _Client:
+        def exchange_code(self, code: str, verifier: str):
+            assert code == "code-1"
+            assert verifier == "verifier-1"
+            return SimpleNamespace(
+                user={"id": "usr_1", "email": "a@b.c"},
+                org={"id": "org_1"},
+            )
+
+    monkeypatch.setattr(sso_router, "_enabled", lambda: True)
+    monkeypatch.setattr(sso_router, "_client", lambda **_kwargs: _Client())
+    monkeypatch.setattr(sso_router, "_secret", lambda: "s3cret")
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/api/auth/model-hub/callback",
+            "headers": [(b"cookie", f"{STATE_COOKIE}={payload}".encode())],
+        }
+    )
+
+    response = await sso_router.callback(request, code="code-1", state=state)
+
+    assert response.status_code == 302
+    assert response.headers["location"] == "/"
+    cookies = response.headers.getlist("set-cookie")
+    assert any(cookie.startswith(f"{SESSION_COOKIE}=") for cookie in cookies)
