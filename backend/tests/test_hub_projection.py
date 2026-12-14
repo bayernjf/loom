@@ -521,6 +521,35 @@ def test_hub_usage_feature_values_are_in_the_hub_enum():
     assert set(gateway._HUB_FEATURE_BY_MODALITY.values()) <= accepted
 
 
+def test_gateway_swallows_usage_report_failure(monkeypatch, caplog):
+    """记账失败不能影响业务调用，但必须留下一行 warning。"""
+    import logging
+    from decimal import Decimal
+
+    from app.core.model_registry import gateway
+
+    runtime = gateway.RuntimeModel(
+        model_id="m_1",
+        model_code="doubao-seed-evolving",
+        provider="ark",
+        api_key=None,
+        base_url=None,
+        input_price=Decimal(0),
+        output_price=Decimal(0),
+        currency_code="CNY",
+        daily_budget=None,
+        assignment_id="asn_1",
+    )
+
+    def _boom(**_kwargs):
+        raise RuntimeError("hub down")
+
+    monkeypatch.setattr(gateway.hub, "report_usage", _boom)
+    with caplog.at_level(logging.WARNING, logger="app.core.model_registry.gateway"):
+        gateway._report_hub_usage(runtime, "ARTICLE-GEN", 3, 5)
+    assert any("hub usage report failed" in r.message for r in caplog.records)
+
+
 class _RejectingHubClient:
     """Mimics the client's HTTPError path: hub said no, with a body."""
 
@@ -599,3 +628,33 @@ def test_transport_usage_failure_counts_as_transport(_env_hub, monkeypatch):
         input_tokens=1, output_tokens=1,
     )
     assert _usage_failed_count("transport") == before + 1
+
+
+def test_unreadable_rejection_body_is_logged_and_counted(_env_hub, monkeypatch, caplog):
+    """拒绝响应体读不出来时也要留下日志，而不是静默丢事件。"""
+    import io
+    import logging
+    from urllib.error import HTTPError
+
+    from app.core.model_registry import hub as hub_module
+
+    class _UnreadableBody(io.BytesIO):
+        def read(self, *args, **kwargs):
+            raise OSError("truncated")
+
+    class _UnreadableClient:
+        def report_usage(self, body):
+            raise HTTPError(
+                "http://hub/pub/v1/usage", 500, "Bad Gateway", {}, _UnreadableBody()
+            )
+
+    before = _usage_failed_count("rejected")
+    monkeypatch.setattr(hub_module, "get_hub_client", lambda: _UnreadableClient())
+    with caplog.at_level(logging.DEBUG, logger="app.core.model_registry.hub"):
+        hub_module.report_usage(
+            feature="text", provider="ark", model="m", assignment_id="asn_1",
+            input_tokens=1, output_tokens=1,
+        )
+    assert _usage_failed_count("rejected") == before + 1
+    assert any("unable to read hub error detail" in r.message for r in caplog.records)
+    assert any("HTTP 500" in r.message for r in caplog.records)

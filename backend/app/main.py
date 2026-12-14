@@ -11,7 +11,6 @@ from app.core.a2a.router import router as a2a_router
 from app.core.api_keys.router import router as agent_keys_router
 from app.core.change_ledger.router import router as change_ledger_router
 from app.core.client_auth.router import router as client_auth_router
-from app.core.model_hub_sso.router import router as model_hub_sso_router
 from app.core.compliance_wordlist.router import router as wordlist_router
 from app.core.config_center.broadcast import ConfigBroadcastSubscriber
 from app.core.config_center.cache import config_cache
@@ -28,6 +27,7 @@ from app.core.imports.worker import ImportWorker, build_import_workers
 from app.core.mcp.router import router as mcp_router
 from app.core.metrics import MetricsMiddleware
 from app.core.metrics.router import router as metrics_router
+from app.core.model_hub_sso.router import router as model_hub_sso_router
 from app.core.model_registry.c1_worker import C1RecognitionWorker
 from app.core.model_registry.router import router as model_registry_router
 from app.core.observability import OtelTraceMiddleware, init_tracing

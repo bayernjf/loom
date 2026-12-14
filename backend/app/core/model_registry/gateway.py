@@ -496,7 +496,7 @@ def _report_hub_usage(
             input_tokens=input_tokens,
             output_tokens=output_tokens,
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.warning("hub usage report failed for scene=%s", scene, exc_info=True)
 
 

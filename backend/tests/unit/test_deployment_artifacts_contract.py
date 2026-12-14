@@ -65,7 +65,7 @@ def test_compose_runs_app_services_with_backend_unpublished() -> None:
     assert backend["depends_on"]["postgres"]["condition"] == "service_healthy"
 
     frontend = services["frontend"]
-    assert "3000:3000" in frontend["ports"]
+    assert "127.0.0.1:3031:3000" in frontend["ports"]
     assert frontend["environment"]["LOOM_API_BASE_URL"] == "http://backend:8000"
     assert frontend["depends_on"]["backend"]["condition"] == "service_healthy"
 
@@ -84,7 +84,7 @@ def test_staging_overlay_unpublishes_infra_ports_and_excludes_minio() -> None:
         assert merged[name].get("ports") == []
 
     assert merged["minio"]["profiles"] == ["unused-in-rehearsal"]
-    assert "3000:3000" in merged["frontend"]["ports"]
+    assert "127.0.0.1:3031:3000" in merged["frontend"]["ports"]
     assert "ports" not in merged["backend"]
     assert (
         overlay["backend"]["environment"]["LOOM_LLM_BASE_URL_OPENAI"]

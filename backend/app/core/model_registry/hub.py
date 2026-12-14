@@ -424,8 +424,8 @@ def report_usage(
         detail = ""
         try:
             detail = exc.read().decode("utf-8", "replace")[:300]
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:
+            logger.debug("unable to read hub error detail", exc_info=True)
         record_usage_report_failed("rejected")
         if 400 <= exc.code < 500:
             logger.error(

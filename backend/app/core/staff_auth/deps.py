@@ -27,12 +27,10 @@ from app.core.identity import (
     reset_verified_credential,
     set_verified_credential,
 )
+from app.core.model_hub_sso.session import SESSION_COOKIE as HUB_SESSION_COOKIE
+from app.core.model_hub_sso.session import decode_session as decode_hub_session
 from app.core.rbac import NotAuthenticated, PermissionDenied
 from app.core.staff_auth import service
-from app.core.model_hub_sso.session import (
-    SESSION_COOKIE as HUB_SESSION_COOKIE,
-    decode_session as decode_hub_session,
-)
 from app.core.staff_auth.context import (
     get_current_staff,
     reset_current_staff,
