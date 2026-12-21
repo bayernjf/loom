@@ -3,7 +3,7 @@
 ## 待办登记（标准）
 
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
-> 最近同步：2026-12-06
+> 最近同步：2026-12-21
 
 <!-- tier0:todos v1 -->
 | id | title | status | priority | owner | next | evidence | updated |
@@ -15,8 +15,10 @@
 | L-13 | 段 12 视频转写 / 成片复检 | planned | p2 | self | 视视频是否为主产出决定优先级；Q59③④ 规则集待业务/法审校准 | `loom/docs/27_立项差距与待办_2026-11-23.md` | 2026-11-25 |
 | LM-01 | `doubao-seed-1-6` 切换 | planned | p3 | external | 可选模型升级：当前 Loom 已用 `doubao-seed-evolving` 跑通 ARTICLE-GEN / SEMANTIC-CHECK / QC；arkcli SSO 后再说，不阻塞 MVP | `loom/handoff.md` | 2026-12-03 |
 | LM-02 | 客户侧真实认证 / 租户绑定（V2 第一项） | planned | p3 | self | 后置：客户登录页与租户绑定；本地自用可后置 | `loom/README.md` | 2026-12-03 |
-| L-14 | CI 4 个 job 常红（自 2026-12-07 起） | open | p2 | self | ① `Fullchain e2e` 与 `Real infra gate` 均卡在 `ModuleNotFoundError: No module named 'model_hub_client'`（`backend/app/main.py:14`），CI 环境未安装该包 → 需在 workflow 装 client 或用 marker 隔离；② `Ruff lint` 4 errors：`app/core/model_registry/gateway.py:499`、`app/core/model_registry/hub.py:427`、`app/core/staff_auth/deps.py:17`、`app/main.py:1`；③ `Coverage diff gate` 因 `coverage.json missing` 直接判红，pytest 阶段需先产出该文件 | `gh run 48213216703`（2026-12-09，四类失败同现）、`gh run 47846282958`（2026-12-07，同样 job 同样步骤） | 2026-12-09 |
+| L-14 | CI 4 个 job 常红（自 2026-12-07 起） | done | p2 | self | **已完成（2026-12-21 复核）**：`e5c952d` 清 ruff/mypy、`d25e553` 为 CI 集成 job 安装 model-hub client、`9b10a61` 更新回环端口断言；提交已推送 dev 并随 PR #241 合入 main，dev 与 main CI 均全绿 | dev CI `gh run 49211750853`（6 job 全 success）；main CI `gh run 49212414496`（success）；PR #241（dev→main） | 2026-12-21 |
 <!-- /tier0:todos -->
+
+> 2026-12-21 L-14 收口：CI 四类常红已修并随 PR #241 合入 main；dev `9b10a61` CI run `49211750853` 6 job 全 success，main `119f47b` CI run `49212414496` success。
 
 > 2026-12-06 文档同步：`docs/32` / `docs/33` 的状态行已改为「synthetic 起步已落、主体仍待业务口径」；L-05/L-06/L-08 的 blocked/prod 结论不变。
 
@@ -371,6 +373,7 @@ Loom = 受控 private beta / 单租户内容工作台（私域内容生产白名
 - **已定稿事实基线**：Q1–Q72 均已有决策记录（02，含正式采纳与"临时采纳"两类）；S 级红旗 4 条经 Q34/Q60 等解决（02 收官注、03 已标销账）。**M0 已于 2026-09-13 完成**：Q2/Q22/Q60(a/b/c) 转定稿（02 新增"✅定稿"状态与转正注记）；新裁 Q22a（分项打分口径）/Q22b（多样性函数 + AI 失败兜底），评分细则同步 01 段5、06 §1.1、§C2；业务方 3 份素材采纳经负责人确认（02 C1.16）；段 1-6 缺口实体 ProductSpace / g2FieldCandidates 已补字段（04/10）。挂账 4 子项（不阻塞 M1）：PS.lifecycle 迁移触发、~~18 通用字段值归属（M1 前定）~~ ✅ Q74 已裁决（两处落库 profile + profile_snapshot）、候选实体多租户可见性、候选状态枚举。**两套路线图口径冲突已于 2026-09-13 由负责人裁决合并（Q73，08 §1.3）：A7 为骨 + D9 厚度，段 12 后置 V2，V1 驾驶舱只留 Token 成本 + 人工审核 2 个；08 §2 已重排。至此原文挂起的待裁决事项全部清零。** 技术选型 6 项**已决策定稿**（14，2026-09-13：模块化单体 / 自研注册表编排器 / PG+pgvector+Redis / DB+广播热更新 / 进程内合规模块 / Evaluation+Golden 两件套），技术栈 = FastAPI + Next.js + YAML 编排；下游 15/17/08/10/06 已同步刷新。
 - **V1 范围（Q73 合并后权威）**：0–3 月 / 5–10 客户；主链段 1→6→10→**11**（到 `final_id` 发证闭环，**不含段 12**）；段 7/8 仅 FCW 必需的静态底表基础版（M11，无动态信号/fit_score 学习）；横切 skill7/writeAudit/RBAC/配置中心/SLA + 审核工作台 + 租户/Onboarding + 前端 8 菜单基础版 + CSV（M12）+ M10-Q 质量两件套 + 2 驾驶舱。段 12/13 与段 7/8/9 完整版在 V2。
 ## 最近进度
+- 2026-12-21 **L-14 收口**：CI 四类常红已修——`e5c952d` 清 ruff/mypy、`d25e553` 为集成 job 安装 model-hub client、`9b10a61` 更新回环端口断言；提交已随 PR #241 合入 main；dev `9b10a61` CI run `49211750853` 6 job 全 success，main `119f47b` CI run `49212414496` success。
 - 2026-12-09 **端口收口**：`infra/docker-compose.yml` 的 frontend `ports: ["3000:3000"]` 改成 `["127.0.0.1:3031:3000"]`（原来只有 local overlay 钉 3031，实际容器是按 base 单文件起的，宿主落在 `0.0.0.0:3031`）；按 base 单文件重建 `infra-frontend-1` 后确认绑定为 `127.0.0.1:3031`、`/` 仍 307、`up{job="loom-backend"}` 仍 1。未提交。
 - 2026-10-13 **Q355 批**把本节 **Q313 及更早的全部条目**（Q313／Q312／Q311／Q301＋子条／Q300＋子条，加 2026-09-13~10-08 历次「第 N 次进度归档」指针行，共 102 行）**整节逐字归档**至 [docs/handoff-archive-2026-10-08.md](docs/handoff-archive-2026-10-08.md)「三十一、」节（搬运前后逐行核验字节一致；这是 2026-10-08 Q317 批整节滚档之后该区域重新长出来的旧时段进度）。**现行进度看本文顶部 banner 链（「最近 5 条」上限＝Q356→Q352）；逐条台账唯一事实源＝docs/02 C1。**
 ## 待办 / 下一步（按依赖顺序）
