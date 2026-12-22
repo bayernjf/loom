@@ -23,6 +23,8 @@ import {
   updateConfigItem,
   type Actor,
 } from './core/config_center.js';
+import { publishInvalidationBestEffort, type ConfigPublisher } from './core/config_broadcast.js';
+import type { ConfigCache } from './core/config_cache.js';
 import { createDefaultMetrics } from './core/metrics.js';
 import {
   hasRole,
@@ -36,6 +38,8 @@ export interface BuildAppOptions {
   pool: Pool;
   staffAuthEnabled: boolean;
   redis?: { ping(): Promise<string> } | null;
+  configCache?: ConfigCache;
+  configPublisher?: ConfigPublisher | null;
 }
 
 const actorSchema = z.object({
@@ -269,7 +273,12 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       actor: Actor;
     } = { value: body.value, actor };
     if (body.change_note !== undefined) input.change_note = body.change_note;
-    return updateConfigItem(options.pool, key, input, via);
+    const view = await updateConfigItem(options.pool, key, input, via);
+    options.configCache?.apply({ [view.key]: view.value }, { [view.key]: view.version });
+    await publishInvalidationBestEffort(options.configPublisher, view.key, (error) => {
+      console.error('publish config invalidation failed; peer replicas may serve stale cache', error);
+    });
+    return view;
   });
 
   app.get('/api/admin/agent-keys', async (request) => {

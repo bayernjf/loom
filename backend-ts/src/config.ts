@@ -8,6 +8,8 @@ export interface AppConfig {
   s3Bucket: string;
   awsAccessKeyId: string | null;
   awsSecretAccessKey: string | null;
+  configCacheBroadcastEnabled: boolean;
+  configCacheTtlMs: number;
 }
 
 export function normalizeDatabaseDsn(dsn: string): string {
@@ -30,5 +32,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     s3Bucket: (env.LOOM_S3_BUCKET ?? 'loom').trim() || 'loom',
     awsAccessKeyId: (env.LOOM_AWS_ACCESS_KEY_ID ?? '').trim() || null,
     awsSecretAccessKey: (env.LOOM_AWS_SECRET_ACCESS_KEY ?? '').trim() || null,
+    configCacheBroadcastEnabled: ['1', 'true', 'yes', 'on'].includes(
+      (env.LOOM_CONFIG_CACHE_BROADCAST_ENABLED ?? '').trim().toLowerCase(),
+    ),
+    configCacheTtlMs: Number(env.LOOM_CONFIG_CACHE_TTL_SECONDS ?? 300) * 1000,
   };
 }
