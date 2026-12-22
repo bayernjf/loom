@@ -1,0 +1,8 @@
+{
+  "masterKey": "unit-test-master-key",
+  "plaintext": "sk-loom-fern-test-1234",
+  "pythonMasterKeyToken": "gAAAAABrKiMIV5gKVtSzjik8zseUBRH1WQoEKXefcsU2-TNb1-11082Zw_dhlRrBThx7ROWx4VR9mHy3Bt3LkEunjSz-3FZN5DgfTPz1muNiguIgawi7wvU=",
+  "directFernetKey": "I_Pf_EqHzg6VtCC2dsKUwTD6qRvQX4RKiHgAiizCvvo=",
+  "directFernetPlaintext": "direct-key-plaintext",
+  "directFernetToken": "gAAAAABrKiMIz-xgj5Bon8a3fD_26yI5DddPSq11rlj6_gOi8oiyf40u8OqLuScqVRRSUp-OHPb1FwYY5Y8puWHg-kjLGdB30MsMrSZIi5qErtRbXFPG4Ew="
+}
