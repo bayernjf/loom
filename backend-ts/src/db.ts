@@ -24,9 +24,20 @@ export interface ConfigItemVersionTable {
   created_at: Date | string;
 }
 
+export interface ContentGoalTable {
+  code: string;
+  color: string | null;
+  ratio_min: number | null;
+  ratio_max: number | null;
+  status: string;
+  created_at: Date | string;
+  updated_at: Date | string;
+}
+
 export interface Database {
   config_items: ConfigItemTable;
   config_item_versions: ConfigItemVersionTable;
+  content_goals: ContentGoalTable;
 }
 
 export function createDb(pool: Pool): Kysely<Database> {

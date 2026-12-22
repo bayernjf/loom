@@ -27,6 +27,13 @@ import {
   type ConfigItemView,
 } from './core/config_center.js';
 import { publishInvalidationBestEffort, type ConfigPublisher } from './core/config_broadcast.js';
+import {
+  archiveContentGoal,
+  contentGoalsReadRoles,
+  GOAL_CODES,
+  listContentGoals,
+  upsertContentGoal,
+} from './core/content_goals.js';
 import type { ConfigCache } from './core/config_cache.js';
 import { createDefaultMetrics } from './core/metrics.js';
 import {
@@ -83,6 +90,18 @@ const configRollbackSchema = z.object({
   change_note: z.string().max(255).nullable().optional(),
   actor: actorSchema,
 });
+
+const goalCodeSchema = z.enum(GOAL_CODES);
+
+const goalUpsertSchema = z.object({
+  code: goalCodeSchema,
+  color: z.string().max(16).nullable().optional(),
+  ratio_min: z.number().min(0).max(1).nullable().optional(),
+  ratio_max: z.number().min(0).max(1).nullable().optional(),
+  actor: actorSchema,
+});
+
+const goalArchiveSchema = z.object({ actor: actorSchema });
 
 function parseInput<T>(schema: z.ZodType<T>, input: unknown): T {
   const parsed = schema.safeParse(input);
@@ -337,6 +356,65 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const view = await rollbackConfigItem(options.pool, key, input, via);
     await publishConfigSideEffects(view);
     return view;
+  });
+
+  async function resolveContentGoalsReadActor(request: FastifyRequest): Promise<Actor> {
+    const query = request.query as Record<string, unknown>;
+    const declaredId = typeof query.actor_id === 'string' ? query.actor_id : '';
+    if (!declaredId) throw new AppError(422, 'actor_id is required');
+    let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
+    if (options.staffAuthEnabled) {
+      const verified = await staffActorFromRequest(request, options.pool);
+      if (!verified) throw new AppError(401, 'staff access token required for internal operations');
+      actor = verified.actor;
+    }
+    if (!actor.roles.some((role) => (contentGoalsReadRoles as readonly string[]).includes(role))) {
+      throw new AppError(403, `requires one of roles: ${contentGoalsReadRoles.join(', ')}`);
+    }
+    return actor;
+  }
+
+  app.get('/api/admin/content-goals', async (request) => {
+    await resolveContentGoalsReadActor(request);
+    const query = request.query as Record<string, unknown>;
+    const includeArchived = query.include_archived === 'true' || query.include_archived === '1';
+    return listContentGoals(db, includeArchived);
+  });
+
+  async function resolveContentGoalsWriteActor(
+    request: FastifyRequest,
+    declared: Actor,
+  ): Promise<{ actor: Actor; via: 'staff_token' | 'declared' }> {
+    if (options.staffAuthEnabled) {
+      const verified = await staffActorFromRequest(request, options.pool);
+      if (!verified) throw new AppError(401, 'staff access token required for internal operations');
+      return { actor: verified.actor, via: 'staff_token' };
+    }
+    return { actor: declared, via: 'declared' };
+  }
+
+  app.put('/api/admin/content-goals', async (request) => {
+    const body = parseInput(goalUpsertSchema, request.body);
+    const { actor, via } = await resolveContentGoalsWriteActor(request, body.actor);
+    return upsertContentGoal(
+      options.pool,
+      {
+        code: body.code,
+        color: body.color ?? null,
+        ratio_min: body.ratio_min ?? null,
+        ratio_max: body.ratio_max ?? null,
+        actor,
+      },
+      via,
+    );
+  });
+
+  app.post('/api/admin/content-goals/:code/archive', async (request) => {
+    const body = parseInput(goalArchiveSchema, request.body);
+    const { actor, via } = await resolveContentGoalsWriteActor(request, body.actor);
+    const { code } = request.params as { code: string };
+    await archiveContentGoal(options.pool, code, actor, via);
+    return { code, status: 'archived' };
   });
 
   app.get('/api/admin/agent-keys', async (request) => {

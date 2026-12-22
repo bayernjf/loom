@@ -42,6 +42,9 @@ Container (no-traffic candidate, build from repo root):
 - `src/db/migrations.ts` + `migrations/baseline/`: Alembic 0072 baseline
   (`schema.sql` 79 tables + INSERT `seed.sql`), `ts_schema_migrations` runner;
   fresh-DB apply, existing-DB mark-only, and idempotency covered by tests.
+- Content-goals dictionary routes: GET `/api/admin/content-goals` (query actor gate,
+  `include_archived`), PUT upsert, POST `/:code/archive` (dictionary_admin only,
+  ratio bounds, audit).
 - Config center routes: GET list/item, GET `/:key/history`, PUT `/:key`,
   POST `/:key/rollback` (new version + `config.rollback` audit + cache/invalidation).
 - `src/core/config_cache.ts` + `config_broadcast.ts`: process-local config snapshot
