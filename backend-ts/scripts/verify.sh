@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 npm run typecheck
 npm test
+npm run check:openapi
 test -s migrations/baseline/schema.sql
 test -s migrations/baseline/seed.sql
 grep -q "0072_kup_candidate_skeleton" src/db/migrations.ts

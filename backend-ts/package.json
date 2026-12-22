@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "tsc --noEmit",
-    "start": "tsx src/server.ts"
+    "start": "tsx src/server.ts",
+    "check:openapi": "tsx scripts/check_openapi_parity.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.5",

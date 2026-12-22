@@ -34,6 +34,15 @@ import {
   verifyStaffKey,
 } from './core/staff_auth.js';
 
+export interface RegisteredRoute {
+  method: string;
+  path: string;
+}
+
+export interface LoomFastifyApp extends FastifyInstance {
+  registeredRoutes: RegisteredRoute[];
+}
+
 export interface BuildAppOptions {
   pool: Pool;
   staffAuthEnabled: boolean;
@@ -180,8 +189,17 @@ async function resolveClientWriteActor(
   return { actor: declared, via: 'declared' };
 }
 
-export function buildApp(options: BuildAppOptions): FastifyInstance {
-  const app = Fastify({ logger: false });
+export function buildApp(options: BuildAppOptions): LoomFastifyApp {
+  const app = Fastify({ logger: false }) as unknown as LoomFastifyApp;
+  const registeredRoutes: RegisteredRoute[] = [];
+  app.addHook('onRoute', (routeOptions) => {
+    const methods = Array.isArray(routeOptions.method) ? routeOptions.method : [routeOptions.method];
+    for (const method of methods) {
+      const upper = method.toUpperCase();
+      // Fastify registers implicit HEAD routes; they are not part of the Python OpenAPI contract.
+      if (upper !== 'HEAD') registeredRoutes.push({ method: upper, path: routeOptions.url });
+    }
+  });
   const db = createDb(options.pool);
   const { registry, httpRequests, httpLatency } = createDefaultMetrics();
   const requestStartedAt = new WeakMap<FastifyRequest, bigint>();
@@ -362,5 +380,6 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     return toClientKeyView(row);
   });
 
+  app.decorate('registeredRoutes', registeredRoutes);
   return app;
 }

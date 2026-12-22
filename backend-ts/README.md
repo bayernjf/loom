@@ -17,7 +17,10 @@ Environment: `LOOM_DATABASE_DSN` (default `postgresql+asyncpg://loom:loom@localh
 `LOOM_S3_BUCKET` / `LOOM_AWS_ACCESS_KEY_ID` / `LOOM_AWS_SECRET_ACCESS_KEY`,
 `LOOM_CONFIG_CACHE_BROADCAST_ENABLED` (default off) / `LOOM_CONFIG_CACHE_TTL_SECONDS` (default 300).
 
-Gate: `./scripts/verify.sh` (typecheck + tests + baseline asset sanity).
+Gate: `./scripts/verify.sh` (typecheck + tests + OpenAPI route parity + baseline asset sanity).
+OpenAPI parity: `npm run check:openapi` compares Fastify registered routes with
+`fixtures/openapi-routes.json` (232 paths / 275 operations) and fails if a TS route
+is not present in the Python baseline.
 Container (no-traffic candidate, build from repo root):
 `docker build -f backend-ts/Dockerfile -t loom-backend-ts:local .`
 
