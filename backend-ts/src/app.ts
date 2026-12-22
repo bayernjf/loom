@@ -49,6 +49,12 @@ import {
   updatePlatformEvent,
 } from './core/platform_events.js';
 import {
+  approveRecalcCandidate,
+  createRecalcCandidate,
+  listRecalcCandidates,
+  rejectRecalcCandidate,
+} from './core/pcp_recalc.js';
+import {
   createPcp,
   listPcps,
   updatePcp,
@@ -250,6 +256,20 @@ const pcpCreateSchema = z.object({
 
 const pcpUpdateSchema = z.object({
   weights: z.record(z.string(), z.unknown()),
+  actor: actorSchema,
+});
+
+const recalcCandidateSchema = z.object({
+  pcp_id: z.string(),
+  proposed_weights: z.record(z.string(), z.unknown()),
+  change_list: z.array(z.record(z.string(), z.unknown())).default([]),
+  actor: actorSchema,
+});
+
+const candidateApproveSchema = z.object({ actor: actorSchema });
+
+const candidateRejectSchema = z.object({
+  reason: z.string().min(1).max(512),
   actor: actorSchema,
 });
 
@@ -774,6 +794,39 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       date_from: parseDateParam(query.date_from, 'date_from'),
       date_to: parseDateParam(query.date_to, 'date_to'),
     });
+  });
+
+  app.get('/api/admin/pcp-recalc/candidates', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const query = request.query as Record<string, unknown>;
+    const status = query.status === undefined ? null : String(query.status);
+    return listRecalcCandidates(options.pool, status);
+  });
+
+  app.post('/api/admin/pcp-recalc/candidates', async (request, reply) => {
+    const body = parseInput(recalcCandidateSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const candidate = await createRecalcCandidate(
+      options.pool,
+      { pcp_id: body.pcp_id, proposed_weights: body.proposed_weights },
+      actor,
+      via,
+    );
+    return reply.status(201).send(candidate);
+  });
+
+  app.post('/api/admin/pcp-recalc/candidates/:candidate_id/approve', async (request) => {
+    parseInput(candidateApproveSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { candidate_id: candidateId } = request.params as { candidate_id: string };
+    return approveRecalcCandidate(options.pool, candidateId, actor, via);
+  });
+
+  app.post('/api/admin/pcp-recalc/candidates/:candidate_id/reject', async (request) => {
+    const body = parseInput(candidateRejectSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { candidate_id: candidateId } = request.params as { candidate_id: string };
+    return rejectRecalcCandidate(options.pool, candidateId, body.reason, actor, via);
   });
 
   app.get('/api/admin/platform-dynamic-events', async (request) => {
