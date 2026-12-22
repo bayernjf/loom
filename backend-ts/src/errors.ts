@@ -1,9 +1,9 @@
 export class AppError extends Error {
   constructor(
     public readonly statusCode: number,
-    public readonly detail: string,
+    public readonly detail: string | Record<string, unknown>,
   ) {
-    super(detail);
+    super(typeof detail === 'string' ? detail : JSON.stringify(detail));
     this.name = 'AppError';
   }
 }

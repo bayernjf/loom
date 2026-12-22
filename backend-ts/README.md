@@ -42,6 +42,9 @@ Container (no-traffic candidate, build from repo root):
 - `src/db/migrations.ts` + `migrations/baseline/`: Alembic 0072 baseline
   (`schema.sql` 79 tables + INSERT `seed.sql`), `ts_schema_migrations` runner;
   fresh-DB apply, existing-DB mark-only, and idempotency covered by tests.
+- Platform config routes: fit-weights GET/PUT, slot-type-defaults GET/PUT,
+  pcp-templates GET, pool-options GET/PUT/archive (operations / dictionary_admin
+  hard staff-token gates, shape validation, audit).
 - Tenant routes: admin list/provision/detail/change-plan/pause/resume/token-usage,
   customer `GET /api/tenants/:tenant_id` (onboarding counts, monthly token ledger).
 - Content-goals dictionary routes: GET `/api/admin/content-goals` (query actor gate,

@@ -28,6 +28,16 @@ import {
 } from './core/config_center.js';
 import { publishInvalidationBestEffort, type ConfigPublisher } from './core/config_broadcast.js';
 import {
+  archivePoolOption,
+  listFitWeights,
+  listPcpTemplates,
+  listPoolOptions,
+  listSlotTypeDefaults,
+  putFitWeights,
+  putSlotTypeDefault,
+  upsertPoolOption,
+} from './core/platform_config.js';
+import {
   changeTenantPlan,
   getCustomerTenant,
   getTenantDetail,
@@ -117,6 +127,25 @@ const tenantProvisionSchema = z.object({
   name: z.string().max(128).nullable().optional(),
   plan: z.string().default('trial'),
   actor: actorSchema,
+});
+
+const fitWeightSchema = z.object({
+  goal: z.string(),
+  weights: z.record(z.string(), z.unknown()),
+  actor: actorSchema,
+});
+
+const slotTypeDefaultSchema = z.object({
+  slot_type: z.string(),
+  daily_limit_min: z.number().int().min(0).nullable().optional(),
+  daily_limit_max: z.number().int().min(0).nullable().optional(),
+  defaults: z.record(z.string(), z.unknown()).default({}),
+  actor: actorSchema,
+});
+
+const poolOptionSchema = z.object({
+  pool: z.string(),
+  options: z.array(z.unknown()).nullable().optional(),
 });
 
 const tenantChangePlanSchema = z.object({ plan: z.string(), actor: actorSchema });
@@ -517,6 +546,111 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     await resolveTenantAdminViewActor(request);
     const { tenant_id } = request.params as { tenant_id: string };
     return monthlyTokenUsage(options.pool, tenant_id);
+  });
+
+  async function resolveOpsAdminViewActor(request: FastifyRequest): Promise<Actor> {
+    const query = request.query as Record<string, unknown>;
+    const declaredId = typeof query.actor_id === 'string' ? query.actor_id : '';
+    if (!declaredId) throw new AppError(422, 'actor_id is required');
+    let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
+    if (options.staffAuthEnabled) {
+      const verified = await staffActorFromRequest(request, options.pool);
+      if (!verified) throw new AppError(401, 'staff access token required for internal operations');
+      actor = verified.actor;
+    }
+    if (!actor.roles.includes('operations') && !actor.roles.includes('platform_admin')) {
+      throw new AppError(403, 'requires one of roles: operations, platform_admin');
+    }
+    return actor;
+  }
+
+  async function resolvePoolOptionsViewActor(request: FastifyRequest): Promise<Actor> {
+    const query = request.query as Record<string, unknown>;
+    const declaredId = typeof query.actor_id === 'string' ? query.actor_id : '';
+    if (!declaredId) throw new AppError(422, 'actor_id is required');
+    let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
+    if (options.staffAuthEnabled) {
+      const verified = await staffActorFromRequest(request, options.pool);
+      if (!verified) throw new AppError(401, 'staff access token required for internal operations');
+      actor = verified.actor;
+    }
+    if (!['dictionary_admin', 'operations', 'platform_admin'].some((role) => actor.roles.includes(role))) {
+      throw new AppError(403, 'requires one of roles: dictionary_admin, operations, platform_admin');
+    }
+    return actor;
+  }
+
+  async function requireVerifiedStaffActor(
+    request: FastifyRequest,
+    allowedRoles?: readonly string[],
+  ): Promise<{ actor: Actor; via: 'staff_token' }> {
+    const token = parseBearer(request.headers.authorization);
+    if (!isStaffToken(token)) {
+      throw new AppError(401, 'verified staff access token required (self-declared role is not identity)');
+    }
+    const staff = await verifyStaffKey(options.pool, token);
+    if (!staff) throw new AppError(401, 'invalid or revoked staff access token');
+    const actor: Actor = { id: staff.staffId, roles: staff.roles };
+    if (allowedRoles && !allowedRoles.some((role) => actor.roles.includes(role))) {
+      throw new AppError(403, `requires one of roles: ${allowedRoles.join(', ')}`);
+    }
+    return { actor, via: 'staff_token' };
+  }
+
+  app.get('/api/admin/fit-weights', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    return listFitWeights(options.pool);
+  });
+
+  app.put('/api/admin/fit-weights', async (request) => {
+    const body = parseInput(fitWeightSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    return putFitWeights(options.pool, body.goal, body.weights, actor, via);
+  });
+
+  app.get('/api/admin/slot-type-defaults', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    return listSlotTypeDefaults(options.pool);
+  });
+
+  app.put('/api/admin/slot-type-defaults', async (request) => {
+    const body = parseInput(slotTypeDefaultSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    return putSlotTypeDefault(
+      options.pool,
+      {
+        slot_type: body.slot_type,
+        daily_limit_min: body.daily_limit_min ?? null,
+        daily_limit_max: body.daily_limit_max ?? null,
+        defaults: body.defaults,
+        actor,
+      },
+      via,
+    );
+  });
+
+  app.get('/api/admin/pcp-templates', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    return listPcpTemplates(options.pool);
+  });
+
+  app.get('/api/admin/pool-options', async (request) => {
+    await resolvePoolOptionsViewActor(request);
+    const query = request.query as Record<string, unknown>;
+    const includeArchived = query.include_archived === 'true' || query.include_archived === '1';
+    return listPoolOptions(options.pool, includeArchived);
+  });
+
+  app.put('/api/admin/pool-options', async (request) => {
+    const body = parseInput(poolOptionSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['dictionary_admin']);
+    return upsertPoolOption(options.pool, body.pool, body.options ?? null, actor, via);
+  });
+
+  app.post('/api/admin/pool-options/:pool/archive', async (request) => {
+    const { actor, via } = await requireVerifiedStaffActor(request, ['dictionary_admin']);
+    const { pool } = request.params as { pool: string };
+    return archivePoolOption(options.pool, pool, actor, via);
   });
 
   app.get('/api/admin/agent-keys', async (request) => {
