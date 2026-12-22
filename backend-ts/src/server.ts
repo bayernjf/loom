@@ -39,8 +39,8 @@ async function main(): Promise<void> {
   process.on('SIGINT', () => void shutdown());
   process.on('SIGTERM', () => void shutdown());
 
-  await app.listen({ port: config.port, host: '127.0.0.1' });
-  process.stdout.write(`loom-backend-ts listening on http://127.0.0.1:${config.port}\n`);
+  await app.listen({ port: config.port, host: config.host });
+  process.stdout.write(`loom-backend-ts listening on http://${config.host}:${config.port}\n`);
 }
 
 void main().catch((error) => {
