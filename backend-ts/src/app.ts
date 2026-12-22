@@ -28,6 +28,15 @@ import {
 } from './core/config_center.js';
 import { publishInvalidationBestEffort, type ConfigPublisher } from './core/config_broadcast.js';
 import {
+  changeTenantPlan,
+  getCustomerTenant,
+  getTenantDetail,
+  listTenants,
+  monthlyTokenUsage,
+  provisionTenant,
+  setTenantLifecycle,
+} from './core/tenants.js';
+import {
   archiveContentGoal,
   contentGoalsReadRoles,
   GOAL_CODES,
@@ -102,6 +111,16 @@ const goalUpsertSchema = z.object({
 });
 
 const goalArchiveSchema = z.object({ actor: actorSchema });
+
+const tenantProvisionSchema = z.object({
+  tenant_id: z.string(),
+  name: z.string().max(128).nullable().optional(),
+  plan: z.string().default('trial'),
+  actor: actorSchema,
+});
+
+const tenantChangePlanSchema = z.object({ plan: z.string(), actor: actorSchema });
+const tenantLifecycleSchema = z.object({ actor: actorSchema });
 
 function parseInput<T>(schema: z.ZodType<T>, input: unknown): T {
   const parsed = schema.safeParse(input);
@@ -415,6 +434,89 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const { code } = request.params as { code: string };
     await archiveContentGoal(options.pool, code, actor, via);
     return { code, status: 'archived' };
+  });
+
+  async function resolveTenantAdminViewActor(request: FastifyRequest): Promise<Actor> {
+    const query = request.query as Record<string, unknown>;
+    const declaredId = typeof query.actor_id === 'string' ? query.actor_id : '';
+    if (!declaredId) throw new AppError(422, 'actor_id is required');
+    let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
+    if (options.staffAuthEnabled) {
+      const verified = await staffActorFromRequest(request, options.pool);
+      if (!verified) throw new AppError(401, 'staff access token required for internal operations');
+      actor = verified.actor;
+    }
+    if (!actor.roles.includes('platform_admin')) {
+      throw new AppError(403, 'requires one of roles: platform_admin');
+    }
+    return actor;
+  }
+
+  async function resolveTenantWriteActor(
+    request: FastifyRequest,
+    declared: Actor,
+  ): Promise<{ actor: Actor; via: 'staff_token' | 'declared' }> {
+    if (options.staffAuthEnabled) {
+      const verified = await staffActorFromRequest(request, options.pool);
+      if (!verified) throw new AppError(401, 'staff access token required for internal operations');
+      return { actor: verified.actor, via: 'staff_token' };
+    }
+    return { actor: declared, via: 'declared' };
+  }
+
+  app.get('/api/admin/tenants', async (request) => {
+    await resolveTenantAdminViewActor(request);
+    return listTenants(options.pool);
+  });
+
+  app.post('/api/admin/tenants', async (request, reply) => {
+    const body = parseInput(tenantProvisionSchema, request.body);
+    const { actor, via } = await resolveTenantWriteActor(request, body.actor);
+    const view = await provisionTenant(
+      options.pool,
+      { tenant_id: body.tenant_id, name: body.name ?? null, plan: body.plan, actor },
+      via,
+    );
+    reply.status(201);
+    return view;
+  });
+
+  app.get('/api/admin/tenants/:tenant_id', async (request) => {
+    await resolveTenantAdminViewActor(request);
+    const { tenant_id } = request.params as { tenant_id: string };
+    return getTenantDetail(options.pool, tenant_id);
+  });
+
+  app.get('/api/tenants/:tenant_id', async (request) => {
+    const { tenant_id } = request.params as { tenant_id: string };
+    return getCustomerTenant(options.pool, tenant_id);
+  });
+
+  app.post('/api/admin/tenants/:tenant_id/change-plan', async (request) => {
+    const body = parseInput(tenantChangePlanSchema, request.body);
+    const { actor, via } = await resolveTenantWriteActor(request, body.actor);
+    const { tenant_id } = request.params as { tenant_id: string };
+    return changeTenantPlan(options.pool, tenant_id, body.plan, actor, via);
+  });
+
+  app.post('/api/admin/tenants/:tenant_id/pause', async (request) => {
+    const body = parseInput(tenantLifecycleSchema, request.body);
+    const { actor, via } = await resolveTenantWriteActor(request, body.actor);
+    const { tenant_id } = request.params as { tenant_id: string };
+    return setTenantLifecycle(options.pool, tenant_id, 'pause', actor, via);
+  });
+
+  app.post('/api/admin/tenants/:tenant_id/resume', async (request) => {
+    const body = parseInput(tenantLifecycleSchema, request.body);
+    const { actor, via } = await resolveTenantWriteActor(request, body.actor);
+    const { tenant_id } = request.params as { tenant_id: string };
+    return setTenantLifecycle(options.pool, tenant_id, 'resume', actor, via);
+  });
+
+  app.get('/api/admin/tenants/:tenant_id/token-usage', async (request) => {
+    await resolveTenantAdminViewActor(request);
+    const { tenant_id } = request.params as { tenant_id: string };
+    return monthlyTokenUsage(options.pool, tenant_id);
   });
 
   app.get('/api/admin/agent-keys', async (request) => {
