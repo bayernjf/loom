@@ -55,6 +55,23 @@ import {
   rejectRecalcCandidate,
 } from './core/pcp_recalc.js';
 import {
+  archiveCpLawDomain,
+  createCpLawDomain,
+  listCpLawDomains,
+  updateCpLawDomain,
+} from './core/cp_law_domains.js';
+import {
+  createC1Industry,
+  deleteC1Industry,
+  listC1Industries,
+  patchC1Industry,
+} from './core/c1_industries.js';
+import {
+  deleteFpRoute,
+  listFpRoutes,
+  upsertFpRoute,
+} from './core/fieldpool_routes.js';
+import {
   createPcp,
   listPcps,
   updatePcp,
@@ -294,6 +311,41 @@ const poolOptionSchema = z.object({
 
 const tenantChangePlanSchema = z.object({ plan: z.string(), actor: actorSchema });
 const tenantLifecycleSchema = z.object({ actor: actorSchema });
+
+const fpRouteItemSchema = z.object({
+  route: z.string(),
+  name: z.string(),
+  enabled: z.boolean().default(true),
+  sort_order: z.number().int().default(0),
+});
+
+const fpRouteUpsertSchema = z.object({ item: fpRouteItemSchema, actor: actorSchema });
+
+const cpLawDomainItemSchema = z.object({
+  code: z.string(),
+  name: z.string(),
+});
+
+const cpLawDomainUpsertSchema = z.object({ item: cpLawDomainItemSchema, actor: actorSchema });
+
+const c1IndustryItemSchema = z.object({
+  industry: z.string(),
+  keywords: z.array(z.string()).default([]),
+  threshold: z.number().gt(0).lte(1),
+  sensitive: z.boolean().default(false),
+  enabled: z.boolean().default(true),
+  is_default: z.boolean().default(false),
+});
+
+const c1IndustryWriteSchema = z.object({ item: c1IndustryItemSchema, actor: actorSchema });
+
+const c1IndustryPatchSchema = z.object({
+  keywords: z.array(z.string()).nullable().optional(),
+  threshold: z.number().gt(0).lte(1).nullable().optional(),
+  sensitive: z.boolean().nullable().optional(),
+  enabled: z.boolean().nullable().optional(),
+  actor: actorSchema,
+});
 
 function parseInput<T>(schema: z.ZodType<T>, input: unknown): T {
   const parsed = schema.safeParse(input);
@@ -757,6 +809,50 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     return actor;
   }
 
+  async function resolveOperationsOnlyViewActor(request: FastifyRequest): Promise<Actor> {
+    const query = request.query as Record<string, unknown>;
+    const declaredId = typeof query.actor_id === 'string' ? query.actor_id : '';
+    if (!declaredId) throw new AppError(422, 'actor_id is required');
+    let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
+    if (options.staffAuthEnabled) {
+      const verified = await staffActorFromRequest(request, options.pool);
+      if (!verified) throw new AppError(401, 'staff access token required for internal operations');
+      actor = verified.actor;
+    }
+    if (!actor.roles.includes('operations')) {
+      throw new AppError(403, 'requires one of roles: operations');
+    }
+    return actor;
+  }
+
+  async function resolveComplianceOnlyViewActor(request: FastifyRequest): Promise<Actor> {
+    const query = request.query as Record<string, unknown>;
+    const declaredId = typeof query.actor_id === 'string' ? query.actor_id : '';
+    if (!declaredId) throw new AppError(422, 'actor_id is required');
+    let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
+    if (options.staffAuthEnabled) {
+      const verified = await staffActorFromRequest(request, options.pool);
+      if (!verified) throw new AppError(401, 'staff access token required for internal operations');
+      actor = verified.actor;
+    }
+    if (!actor.roles.includes('internal_compliance')) {
+      throw new AppError(403, 'requires one of roles: internal_compliance');
+    }
+    return actor;
+  }
+
+  async function resolveDeclaredWriteActor(
+    request: FastifyRequest,
+    declared: Actor,
+  ): Promise<{ actor: Actor; via: 'staff_token' | 'declared' }> {
+    if (options.staffAuthEnabled) {
+      const verified = await staffActorFromRequest(request, options.pool);
+      if (!verified) throw new AppError(401, 'staff access token required for internal operations');
+      return verified;
+    }
+    return { actor: declared, via: 'declared' };
+  }
+
   app.get('/api/admin/content-languages', async (request) => {
     await resolveDictViewActor(request);
     const query = request.query as Record<string, unknown>;
@@ -1139,6 +1235,93 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const { actor, via } = await requireVerifiedStaffActor(request, ['dictionary_admin']);
     const { pool } = request.params as { pool: string };
     return archivePoolOption(options.pool, pool, actor, via);
+  });
+
+  app.get('/api/admin/fp-source-routes', async (request) => {
+    await resolveOperationsOnlyViewActor(request);
+    return listFpRoutes(options.pool);
+  });
+
+  app.put('/api/admin/fp-source-routes/:route', async (request) => {
+    const body = parseInput(fpRouteUpsertSchema, request.body);
+    const { route } = request.params as { route: string };
+    if (body.item.route !== route) {
+      throw new AppError(422, 'route in path and body must match');
+    }
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return upsertFpRoute(options.pool, body.item, actor, via);
+  });
+
+  app.delete('/api/admin/fp-source-routes/:route', async (request) => {
+    const body = parseInput(actorOnlySchema, request.body);
+    const { route } = request.params as { route: string };
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return deleteFpRoute(options.pool, route, actor, via);
+  });
+
+  app.get('/api/admin/cp-law-domains', async (request) => {
+    await resolveComplianceOnlyViewActor(request);
+    const query = request.query as Record<string, unknown>;
+    const status = query.status === undefined ? 'active' : String(query.status);
+    return listCpLawDomains(options.pool, status);
+  });
+
+  app.post('/api/admin/cp-law-domains', async (request) => {
+    const body = parseInput(cpLawDomainUpsertSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return createCpLawDomain(options.pool, body.item, actor, via);
+  });
+
+  app.put('/api/admin/cp-law-domains/:domain_id', async (request) => {
+    const body = parseInput(cpLawDomainUpsertSchema, request.body);
+    const { domain_id: domainId } = request.params as { domain_id: string };
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return updateCpLawDomain(options.pool, domainId, body.item, actor, via);
+  });
+
+  app.delete('/api/admin/cp-law-domains/:domain_id', async (request) => {
+    const body = parseInput(actorOnlySchema, request.body);
+    const { domain_id: domainId } = request.params as { domain_id: string };
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return archiveCpLawDomain(options.pool, domainId, actor, via);
+  });
+
+  app.get('/api/admin/c1/industries', async (request) => {
+    await resolveOperationsOnlyViewActor(request);
+    return listC1Industries(options.pool);
+  });
+
+  app.post('/api/admin/c1/industries', async (request, reply) => {
+    const body = parseInput(c1IndustryWriteSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const created = await createC1Industry(options.pool, body.item, actor, via);
+    return reply.code(201).send(created);
+  });
+
+  app.patch('/api/admin/c1/industries/:industry', async (request) => {
+    const body = parseInput(c1IndustryPatchSchema, request.body);
+    const { industry } = request.params as { industry: string };
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return patchC1Industry(
+      options.pool,
+      industry,
+      {
+        keywords: body.keywords,
+        threshold: body.threshold,
+        sensitive: body.sensitive,
+        enabled: body.enabled,
+      },
+      actor,
+      via,
+    );
+  });
+
+  app.delete('/api/admin/c1/industries/:industry', async (request, reply) => {
+    const body = parseInput(actorOnlySchema, request.body);
+    const { industry } = request.params as { industry: string };
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    await deleteC1Industry(options.pool, industry, actor, via);
+    return reply.code(204).send();
   });
 
   app.get('/api/admin/agent-keys', async (request) => {
