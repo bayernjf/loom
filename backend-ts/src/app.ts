@@ -67,6 +67,19 @@ import {
   patchC1Industry,
 } from './core/c1_industries.js';
 import {
+  createInspiration,
+  deleteInspiration,
+  listInspiration,
+  updateInspiration,
+} from './core/inspiration.js';
+import {
+  archiveLayerItem,
+  createLayerItem,
+  getLayerItemImpact,
+  listLayerSpaces,
+  updateLayerItem,
+} from './core/layer_spaces.js';
+import {
   deleteFpRoute,
   listFpRoutes,
   upsertFpRoute,
@@ -346,6 +359,51 @@ const c1IndustryPatchSchema = z.object({
   enabled: z.boolean().nullable().optional(),
   actor: actorSchema,
 });
+
+const inspirationCreateSchema = z.object({
+  tenant_id: z.string().min(1),
+  layer: z.enum(['common', 'product']),
+  product_space_id: z.string().nullable().optional(),
+  content: z.string().min(1),
+  tags: z.array(z.string()).default([]),
+  enabled: z.boolean().default(true),
+  actor: actorSchema,
+});
+
+const inspirationUpdateSchema = z.object({
+  content: z.string().nullable().optional(),
+  tags: z.array(z.string()).nullable().optional(),
+  enabled: z.boolean().nullable().optional(),
+  actor: actorSchema,
+});
+
+const layerItemCreateSchema = z.object({
+  layer_id: z.string(),
+  dimension: z.string(),
+  name: z.string(),
+  status: z.string().nullable().optional(),
+  actor: actorSchema,
+});
+
+const layerItemUpdateSchema = z.object({
+  name: z.string().nullable().optional(),
+  status: z.string().nullable().optional(),
+  impact_confirmed: z.boolean().default(false),
+  actor: actorSchema,
+});
+
+const layerItemArchiveSchema = z.object({
+  impact_confirmed: z.boolean().default(false),
+  actor: actorSchema,
+});
+
+function parseOptionalBoolQuery(value: unknown, name: string): boolean | null {
+  if (value === undefined) return null;
+  const raw = String(value).toLowerCase();
+  if (['true', '1', 'yes', 'on'].includes(raw)) return true;
+  if (['false', '0', 'no', 'off'].includes(raw)) return false;
+  throw new AppError(422, `invalid ${name}`);
+}
 
 function parseInput<T>(schema: z.ZodType<T>, input: unknown): T {
   const parsed = schema.safeParse(input);
@@ -1321,6 +1379,116 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const { industry } = request.params as { industry: string };
     const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
     await deleteC1Industry(options.pool, industry, actor, via);
+    return reply.code(204).send();
+  });
+
+  app.get('/api/admin/inspiration-entries', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const query = request.query as Record<string, unknown>;
+    const tenantId = query.tenant_id === undefined ? null : String(query.tenant_id);
+    if (tenantId === null) throw new AppError(422, 'tenant_id is required');
+    const layer = query.layer === undefined ? null : String(query.layer);
+    const productSpaceId =
+      query.product_space_id === undefined ? null : String(query.product_space_id);
+    const enabled = parseOptionalBoolQuery(query.enabled, 'enabled');
+    return listInspiration(options.pool, {
+      tenant_id: tenantId,
+      layer,
+      product_space_id: productSpaceId,
+      enabled,
+    });
+  });
+
+  app.post('/api/admin/inspiration-entries', async (request, reply) => {
+    const body = parseInput(inspirationCreateSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const view = await createInspiration(
+      options.pool,
+      {
+        tenant_id: body.tenant_id,
+        layer: body.layer,
+        product_space_id: body.product_space_id ?? null,
+        content: body.content,
+        tags: body.tags,
+        enabled: body.enabled,
+        actor,
+      },
+      via,
+    );
+    return reply.code(201).send(view);
+  });
+
+  app.put('/api/admin/inspiration-entries/:entry_id', async (request) => {
+    const body = parseInput(inspirationUpdateSchema, request.body);
+    const { entry_id: entryId } = request.params as { entry_id: string };
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return updateInspiration(
+      options.pool,
+      entryId,
+      { content: body.content, tags: body.tags, enabled: body.enabled },
+      actor,
+      via,
+    );
+  });
+
+  app.delete('/api/admin/inspiration-entries/:entry_id', async (request) => {
+    const body = parseInput(actorOnlySchema, request.body);
+    const { entry_id: entryId } = request.params as { entry_id: string };
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return deleteInspiration(options.pool, entryId, actor, via);
+  });
+
+  app.get('/api/admin/layer-spaces', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    return listLayerSpaces(options.pool);
+  });
+
+  app.get('/api/admin/layer-spaces/items/:item_id/impact', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const { item_id: itemId } = request.params as { item_id: string };
+    return getLayerItemImpact(options.pool, itemId);
+  });
+
+  app.post('/api/admin/layer-spaces/items', async (request, reply) => {
+    const body = parseInput(layerItemCreateSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['platform_admin']);
+    const item = await createLayerItem(
+      options.pool,
+      {
+        layer_id: body.layer_id,
+        dimension: body.dimension,
+        name: body.name,
+        status: body.status ?? null,
+        actor,
+      },
+      actor,
+      via,
+    );
+    return reply.code(201).send(item);
+  });
+
+  app.put('/api/admin/layer-spaces/items/:item_id', async (request) => {
+    const body = parseInput(layerItemUpdateSchema, request.body);
+    const { item_id: itemId } = request.params as { item_id: string };
+    const { actor, via } = await requireVerifiedStaffActor(request, ['platform_admin']);
+    return updateLayerItem(
+      options.pool,
+      itemId,
+      {
+        name: body.name,
+        status: body.status,
+        impact_confirmed: body.impact_confirmed,
+      },
+      actor,
+      via,
+    );
+  });
+
+  app.delete('/api/admin/layer-spaces/items/:item_id', async (request, reply) => {
+    const body = parseInput(layerItemArchiveSchema, request.body);
+    const { item_id: itemId } = request.params as { item_id: string };
+    const { actor, via } = await requireVerifiedStaffActor(request, ['platform_admin']);
+    await archiveLayerItem(options.pool, itemId, body.impact_confirmed, actor, via);
     return reply.code(204).send();
   });
 
