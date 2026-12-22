@@ -33,6 +33,12 @@ describe('Fernet compatibility (Python cryptography oracle)', () => {
     expect(cipher.decrypt(fixture.directFernetToken)).toBe(fixture.directFernetPlaintext);
   });
 
+  it('accepts a standard-base64 Fernet key like Python urlsafe_b64decode', () => {
+    const standardKey = Buffer.from(fixture.directFernetKey, 'base64url').toString('base64');
+    const cipher = createFernetCipher(standardKey);
+    expect(cipher.decrypt(fixture.directFernetToken)).toBe(fixture.directFernetPlaintext);
+  });
+
   it('round-trips TS encrypt -> TS decrypt and matches Python plaintext', () => {
     const cipher = createFernetCipher(fixture.masterKey);
     const token = cipher.encrypt(fixture.plaintext);

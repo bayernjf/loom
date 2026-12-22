@@ -42,11 +42,11 @@ export interface FernetCipher {
 }
 
 function decodeStrictFernetKey(raw: string): Buffer | null {
-  if (!/^[A-Za-z0-9_-]{43}=$/.test(raw)) return null;
-  const decoded = Buffer.from(raw, 'base64url');
-  if (decoded.length !== 32) return null;
-  const canonical = decoded.toString('base64').replaceAll('+', '-').replaceAll('/', '_');
-  return canonical === raw ? decoded : null;
+  // Python's Fernet uses urlsafe_b64decode, which accepts both the URL-safe
+  // and standard base64 alphabets for an otherwise valid 32-byte key.
+  if (!/^[A-Za-z0-9+/_-]{43}=$/.test(raw)) return null;
+  const decoded = Buffer.from(raw, 'base64');
+  return decoded.length === 32 ? decoded : null;
 }
 
 /**
