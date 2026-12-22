@@ -290,6 +290,48 @@ jobs:
   #      只用正则抽指标名比对注册表，语法写错会一路绿到生产——规则加载失败＝没有告警。
   # ha/load/restore/rpo-rto/pitr 要起多容器、断言依赖宿主网络（网络分区、备份异机恢复、
   # WAL 归档），维持本地手动，是登记的代价判断而非遗漏（BENCHMARK.md / docs/17 §7）。
+  backend-ts:
+    name: TS backend gates (typecheck, tests, OpenAPI parity)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: loom
+          POSTGRES_PASSWORD: loom
+          POSTGRES_DB: loom
+        ports:
+          - 8701:5432
+        options: >-
+          --health-cmd "pg_isready -U loom -d loom"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 8702:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      LOOM_DATABASE_DSN: postgresql+asyncpg://loom:loom@localhost:8701/loom
+      LOOM_REDIS_DSN: redis://localhost:8702/0
+    defaults:
+      run:
+        working-directory: backend-ts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: backend-ts/package-lock.json
+      - run: npm ci
+      - run: ./scripts/verify.sh
+
   infra-static:
     name: "Infra static gate (compose resolve + promtool rules)"
     runs-on: ubuntu-latest
