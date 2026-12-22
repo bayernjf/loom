@@ -19,15 +19,15 @@
 | 项 | 现状 |
 | --- | --- |
 | 语言/框架 | Python 3.12；FastAPI 0.115、uvicorn、Pydantic 2、pydantic-settings |
-| 代码规模 | `backend/app` 271 个 `.py`、`backend/tests` 190 个 `.py`；app 约 42.1k 行、测试约 44.9k 行；约 276 处路由装饰器；OpenAPI 实测约 219 paths |
+| 代码规模 | `backend/app` 271 个 `.py`、`backend/tests` 190 个 `.py`；app 约 42.1k 行、测试约 44.9k 行；约 276 处路由装饰器；OpenAPI 实测 232 paths / 275 operations（`backend-ts/fixtures/openapi-routes.json`） |
 | 数据层 | SQLAlchemy 2 async + asyncpg；Alembic 版本目录 73 个文件、head `0072_kup_candidate_skeleton`；PostgreSQL 16 + pgvector；业务表 77／列 845（最新口径） |
 | 缓存/对象/队列 | Redis（缓存、分布式锁 `loom:lock:*`、Streams、Pub/Sub 配置广播）；S3（boto3） |
 | 后台 worker | `app/core/exports/worker.py`、`app/core/imports/worker.py`、`app/core/model_registry/c1_worker.py`、`app/core/restock/worker.py`、`app/core/sla/scheduler.py`、`app/final/fcw_worker/worker.py`；主进程 lifespan 内循环 + env 开关 |
 | 模型接入 | `model-hub-client`（tag `python-client-v0.3.0`）；本地模型网关/场景预算/Prompt 版本化 |
 | 安全/鉴权 | staff PAT、Agent Key（SHA-256 哈希 + 前缀）、客户 token、内部 Actor/RBAC；出站 AI Key 用 **Fernet** 加密存库 |
-| 文件 | imports CSV/Excel `.xlsx` 上传、exports 异步任务 + 分页/行数上限（openpyxl 导出） |
+| 文件 | imports CSV/Excel `.xlsx` 上传（`openpyxl` 仅用于 effects 回填导入解析，无 xlsx 导出）、exports 异步任务 + 分页/行数上限 |
 | 可观测 | OpenTelemetry Python SDK/OTLP HTTP；`/healthz`；`/metrics`（monitoring overlay） |
-| 外部协议/网关 | Caddy 网关（`/api/*`、顶层 `POST /mcp`、`/.well-known/*`）；A2A（plan 模式）、MCP；HTTP 面 219 paths |
+| 外部协议/网关 | Caddy 网关（`/api/*`、顶层 `POST /mcp`、`/.well-known/*`）；A2A（plan 模式）、MCP；HTTP 面 232 paths / 275 operations |
 | 前端 | Next.js 15 + React 19 + TypeScript；不用改；现有 tsc/checker/e2e 是回归门 |
 | 测试/交付 | pytest（常规约 1661 passed + 11 skipped 的最近基线，以开工时实测为准）、ruff、mypy；Docker/compose/Caddy；CI 六 job |
 
@@ -45,8 +45,8 @@
 | L5 | 切流与 Python 退场 | 1–2 |
 | **合计** | | **约 16–28 人周** |
 
-- 后台 worker（L4）约占 25–30%；SQLAlchemy 隐式行为盘点（77 表 / 845 列，L0 产出）是工作量的真实分母，若盘点结果显著超出预期，本表需按复测重写。
-- 估算依据：app 42.1k 行 + 测试 44.9k 行、约 276 处路由装饰器 / 约 219 paths、6 个 worker、73 个 Alembic revision（冻结为基线，不逐条翻译）。
+- 后台 worker（L4）约占 25–30%；SQLAlchemy 隐式行为盘点（metadata 78 表 / 854 列；本地 PG16 79 表 / 878 列，L0 产出）是工作量的真实分母，若盘点结果显著超出预期，本表需按复测重写。
+- 估算依据：app 42.1k 行 + 测试 44.9k 行、约 276 处路由装饰器 / 232 paths / 275 operations、6 个 worker、73 个 Alembic revision（冻结为基线，不逐条翻译）。
 
 ## 3. 目标架构与选型
 
@@ -57,7 +57,7 @@
 | Alembic 0001–0072 | **冻结 0072 为基线 SQL** + TS 迁移运行器 | 见 §3.1「Alembic 基线策略」 |
 | `model-hub-client` Python | model-hub 的 TS 包 `@bayjf/model-kit` + 直调 model-hub HTTP | 保持场景路由、预算、fallback、成本字段与错误语义；`@bayjf/model-kit`（npm 现版本 0.5.1）能力对照在 L0 完成 |
 | Fernet（cryptography） | 兼容 Fernet 的 TS 实现（`node:crypto` 自实现或标定过的 npm 库）+ 跨语言夹具 + 安全审查 | 旧密文必须能读；默认先做 TS 兼容解密，**不在迁移中改密钥体系**；格式升级（如版本化信封 + 双读）另立决策，见 §9 |
-| boto3 / openpyxl / redis | AWS SDK v3 / ExcelJS / ioredis | 导出对比定义为「字节级不要求、值 + 结构级必须一致」（sheet / 列 / 表头 / 公式计算值 / 日期序列化 / 排序） |
+| boto3 / openpyxl / redis | AWS SDK v3 / ExcelJS / ioredis | openpyxl 仅用于 effects `.xlsx` 读取导入；读取对比定义为「字节级不要求、值 + 结构级必须一致」（sheet / 列 / 表头 / 日期序列化 / 空值归一化） |
 | OTel Python | OpenTelemetry JS（OTLP HTTP） | 保留 service name、metric 名、trace 关联与现有 dashboard 可用 |
 | pytest/ruff/mypy | Vitest + Fastify inject + ESLint/TypeScript strict | API 契约测试 + 真 PG16 集成测试；保留原 pytest 作为对照 oracle 直到切流 |
 | 单 FastAPI 进程 + 进程内循环 | 单 Node 服务 + 进程内 worker（V1 同构） | 不借迁移拆微服务、不改 Redis Streams 拓扑 |
@@ -87,7 +87,7 @@
    - **Fernet 出站 Key 密文兼容**：Python 加密的旧值 TS 必须可解密并成功调用模型；做双向夹具，并含独立安全审查（密钥处理 / 时序 / HMAC 校验）。
    - 审计写入主体与字段不变。
 4. **异步语义兼容**：worker 的认领/幂等/终态/重试/退避/锁（含 `loom:lock:*` 名称与 TTL/续约）、Redis Streams 消费组、配置广播 channel/消息格式保持一致。
-5. **文件与模型调用兼容**：CSV 模板、Excel 导出 sheet/列/表头/排序/分页上限、S3 key 约定、模型计费/预算/fallback 行为与错误码一致。
+5. **文件与模型调用兼容**：CSV/Excel 导入模板（effects 回填）、导出任务分页/行数上限、S3 key 约定、模型计费/预算/fallback 行为与错误码一致。
 6. **运行拓扑兼容**：Caddy 仅做反代；迁移期新旧服务同库并存时，**每个业务域/worker 只能有一个写入方**。
 
 ## 5. 分阶段迁移计划
@@ -146,7 +146,7 @@
 
 ## 6. 验证与门禁
 
-1. **路径清单**：从 Python 当前 `/openapi.json` 生成 `method path` 全量清单（约 219 paths / 约 276 个路由操作），两套口径分别标注，进度表以操作数为准；TS 每实现一条由测试断言覆盖；CI 禁止清单回退。
+1. **路径清单**：从 Python 当前 `/openapi.json` 生成 `method path` 全量清单（实测 232 paths / 275 operations），两套口径分别标注，进度表以操作数为准；TS 每实现一条由测试断言覆盖；CI 禁止清单回退。
 2. **契约对照**：同一请求 + 同一份 PG16 数据集，对比 Python 与 TS 的状态码/响应体/错误 detail/审计。**对比口径为语义等价 + 归一化 diff**：忽略字段顺序、示例值、格式注解等非语义差异；只要求路径/方法/状态码/字段名/必填性/类型/枚举/错误码等语义项 0 未解释 diff。
 3. **真 PG16 迁移门**：空库 `schema.sql` 对比 Alembic 0072 结果；存量库直接接 TS 不报错；`dba_schema_check` 语义保持 NO DRIFT；该门 CI 化（见 §3.1）。
 4. **跨语言密钥夹具**：Fernet 密文双向解密（含安全审查）、staff PAT/Agent Key 哈希、token 校验。
@@ -167,11 +167,11 @@
 | 风险 | 影响 | 缓解 |
 | --- | --- | --- |
 | 约 276 路由操作/多处业务规则遗漏 | 高 | OpenAPI 全量清单逐条打勾；按业务链切，不按文件切；Python oracle 持续对照 |
-| SQLAlchemy 隐式行为（事件/hybrid/默认值/JSONB）遗漏 | 高 | L0 先做 77 表/845 列全量盘点清单（作为工作量真实分母）；以 SQL/显式写入替代；真 PG16 契约测试 |
+| SQLAlchemy 隐式行为（事件/hybrid/默认值/JSONB）遗漏 | 高 | L0 先做 metadata 78 表/854 列（本地 PG16 79 表/878 列）全量盘点清单（作为工作量真实分母）；以 SQL/显式写入替代；真 PG16 契约测试 |
 | Fernet 旧密文无法解密 | 高 | L0 把「选定 Fernet TS 实现 + 双向夹具 + 安全审查」设为独立退出项；失败则停工回报；必要时离线重加密 + 双读过渡另立决策（默认不在迁移里改密钥体系） |
 | Redis 锁/Streams/广播语义差异 | 中高 | 保留 key/channel/消息结构；真 Redis 多副本/重复消息测试；env 开关保证单写方 |
 | Alembic 种子/回填转换漏 | 中高 | 不逐条翻译：冻结 0072 `schema.sql` + `seed.sql`（dump 生成，非手写）；空库对照 NO DRIFT 且 CI 化 |
-| Excel 导出/导入兼容差异 | 中 | ExcelJS 对比定义为「字节级不要求、值 + 结构级必须一致」；保留 CSV 模板测试 |
+| Excel 导入兼容差异（effects 回填 `.xlsx`） | 中 | ExcelJS 读取对比定义为「字节级不要求、值 + 结构级必须一致」；保留 CSV 模板测试 |
 | 后台 worker 双跑重复扣费/重复发证 | 高 | 单写开关 + 排空协议 + 锁/幂等对照；切 worker 前先停旧侧并观察队列 |
 | 前端/管理员页面因响应细节差异回归 | 中 | 前端不改；现有 tsc/checker/e2e + 真浏览器验收；统一错误信封 |
 | 迁移范围苂延到 L-05/L-06/L-08 | 中 | 明确非目标；新业务口径不进迁移分支；开工时锁定 Python 行为快照 |
@@ -196,7 +196,7 @@
 
 ## 10. 验收定义（总）
 
-- [ ] 约 219 个 path（约 276 个路由操作）全部由 TS 服务覆盖，OpenAPI 契约对比 0 未解释 diff（按 §6 语义等价 + 归一化口径）。
+- [ ] 232 个 path（275 个路由操作）全部由 TS 服务覆盖，OpenAPI 契约对比 0 未解释 diff（按 §6 语义等价 + 归一化口径）。
 - [ ] 13 段核心业务链、Gate/RBAC/审计/幂等行为通过对照测试；`L-05`/`L-06`/`L-08` 状态不变。
 - [ ] 6 个 worker/调度循环 + Redis Streams/锁/配置广播在 TS 侧通过真 PG/Redis 测试，无双跑重复写入。
 - [ ] 真 PG16 迁移基线 NO DRIFT；存量库直接可切；跨语言 Fernet/鉴权夹具（含安全审查）通过。
