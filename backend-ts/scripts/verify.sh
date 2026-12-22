@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 npm run typecheck
+npm run db:baseline
 npm test
 npm run check:openapi
 test -s migrations/baseline/schema.sql

@@ -20,8 +20,9 @@ describe('pcp recalc candidate routes', () => {
   const dictToken = `${STAFF_KEY_PREFIX}${randomBytes(24).toString('base64url')}`;
   const auditStartedAt = new Date(Date.now() - 1000).toISOString();
   let app: ReturnType<typeof buildApp>;
-  let productSpaceId = '';
-  let tenantId = '';
+  const intakeId = randomUUID();
+  const productSpaceId = `ps-${suffix}`;
+  const tenantId = `t-${suffix}`;
 
   beforeAll(async () => {
     await pool.query(
@@ -34,11 +35,17 @@ describe('pcp recalc candidate routes', () => {
         dictKeyId, dictStaffId, hashKey(dictToken), dictToken.slice(0, 12),
       ],
     );
-    const space = await pool.query<{ product_space_id: string; tenant_id: string }>(
-      `SELECT product_space_id, tenant_id FROM product_spaces ORDER BY product_space_id LIMIT 1`,
+    await pool.query(
+      `INSERT INTO product_intake_applications (intake_id, tenant_id, status, profile)
+       VALUES ($1, $2, 'field_pool_planning', '{}'::jsonb)`,
+      [intakeId, tenantId],
     );
-    productSpaceId = space.rows[0]!.product_space_id;
-    tenantId = space.rows[0]!.tenant_id;
+    await pool.query(
+      `INSERT INTO product_spaces
+         (product_space_id, tenant_id, intake_id, profile_snapshot)
+       VALUES ($1, $2, $3, '{}'::jsonb)`,
+      [productSpaceId, tenantId, intakeId],
+    );
     await pool.query(
       `INSERT INTO pcp_weight_tables
          (pcp_id, tenant_id, product_space_id, platform, template_code, weights, status, created_by)
@@ -61,6 +68,8 @@ describe('pcp recalc candidate routes', () => {
     );
     await pool.query('DELETE FROM pcp_recalc_candidates WHERE pcp_id = $1', [pcpId]);
     await pool.query('DELETE FROM pcp_weight_tables WHERE pcp_id = $1', [pcpId]);
+    await pool.query('DELETE FROM product_spaces WHERE product_space_id = $1', [productSpaceId]);
+    await pool.query('DELETE FROM product_intake_applications WHERE intake_id = $1', [intakeId]);
     await pool.query('DELETE FROM staff_api_keys WHERE key_id = ANY($1)', [[opsKeyId, dictKeyId]]);
     await pool.end();
   });

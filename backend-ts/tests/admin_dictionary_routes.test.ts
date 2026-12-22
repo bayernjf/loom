@@ -25,6 +25,9 @@ describe('fieldpool routes, cp-law domains and c1 industry thresholds', () => {
   const complianceToken = `${STAFF_KEY_PREFIX}${randomBytes(24).toString('base64url')}`;
   const auditStartedAt = new Date(Date.now() - 1000).toISOString();
   const domainIds: string[] = [];
+  const intakeId = randomUUID();
+  const testProductSpaceId = `ps-${suffix}`;
+  const testFieldPoolId = randomUUID();
   let app: ReturnType<typeof buildApp>;
   let poolId = '';
 
@@ -39,8 +42,24 @@ describe('fieldpool routes, cp-law domains and c1 industry thresholds', () => {
         complianceKeyId, complianceStaffId, hashKey(complianceToken), complianceToken.slice(0, 12),
       ],
     );
-    const poolRow = await pool.query<{ pool_id: string }>('SELECT pool_id FROM field_pools LIMIT 1');
-    poolId = poolRow.rows[0]!.pool_id;
+    await pool.query(
+      `INSERT INTO product_intake_applications (intake_id, tenant_id, status, profile)
+       VALUES ($1, $2, 'field_pool_planning', '{}'::jsonb)`,
+      [intakeId, `t-${suffix}`],
+    );
+    await pool.query(
+      `INSERT INTO product_spaces
+         (product_space_id, tenant_id, intake_id, profile_snapshot)
+       VALUES ($1, $2, $3, '{}'::jsonb)`,
+      [testProductSpaceId, `t-${suffix}`, intakeId],
+    );
+    await pool.query(
+      `INSERT INTO field_pools
+         (pool_id, tenant_id, product_space_id, gate, compliant, violations, target_atom_min, target_atom_max)
+       VALUES ($1, $2, $3, 'planning', true, '[]'::jsonb, 1, 10)`,
+      [testFieldPoolId, `t-${suffix}`, testProductSpaceId],
+    );
+    poolId = testFieldPoolId;
     app = buildApp({ pool, staffAuthEnabled: false });
     await app.ready();
   });
@@ -48,6 +67,9 @@ describe('fieldpool routes, cp-law domains and c1 industry thresholds', () => {
   afterAll(async () => {
     if (app) await app.close();
     await pool.query('DELETE FROM fp_dimensions WHERE dimension_id = $1', [dimensionId]);
+    await pool.query('DELETE FROM field_pools WHERE pool_id = $1', [testFieldPoolId]);
+    await pool.query('DELETE FROM product_spaces WHERE product_space_id = $1', [testProductSpaceId]);
+    await pool.query('DELETE FROM product_intake_applications WHERE intake_id = $1', [intakeId]);
     await pool.query('DELETE FROM fp_source_routes WHERE route = ANY($1)', [[routeName, gateRouteName]]);
     await pool.query(
       `DELETE FROM cp_law_sensitive_domains WHERE code = ANY($1) OR domain_id = ANY($2)`,

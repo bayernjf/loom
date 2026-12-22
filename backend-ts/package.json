@@ -11,6 +11,7 @@
     "test": "vitest run",
     "build": "tsc --noEmit",
     "start": "tsx src/server.ts",
+    "db:baseline": "tsx scripts/apply_baseline.ts",
     "check:openapi": "tsx scripts/check_openapi_parity.ts"
   },
   "devDependencies": {

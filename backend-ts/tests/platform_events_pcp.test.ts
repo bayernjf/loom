@@ -11,8 +11,9 @@ describe('platform dynamic events and pcp routes', () => {
   const pool = new Pool({ connectionString: loadConfig().databaseDsn });
   const suffix = randomBytes(4).toString('hex');
   const platform = `p-${suffix}`;
-  let productSpaceId = '';
-  let tenantId = '';
+  const intakeId = randomUUID();
+  const productSpaceId = `ps-${suffix}`;
+  const tenantId = `t-${suffix}`;
   const packageId = randomUUID();
   const opsStaffId = randomUUID();
   const dictStaffId = randomUUID();
@@ -39,11 +40,17 @@ describe('platform dynamic events and pcp routes', () => {
         dictKeyId, dictStaffId, hashKey(dictToken), dictToken.slice(0, 12),
       ],
     );
-    const space = await pool.query<{ product_space_id: string; tenant_id: string }>(
-      `SELECT product_space_id, tenant_id FROM product_spaces ORDER BY product_space_id LIMIT 1`,
+    await pool.query(
+      `INSERT INTO product_intake_applications (intake_id, tenant_id, status, profile)
+       VALUES ($1, $2, 'field_pool_planning', '{}'::jsonb)`,
+      [intakeId, tenantId],
     );
-    productSpaceId = space.rows[0]!.product_space_id;
-    tenantId = space.rows[0]!.tenant_id;
+    await pool.query(
+      `INSERT INTO product_spaces
+         (product_space_id, tenant_id, intake_id, profile_snapshot)
+       VALUES ($1, $2, $3, '{}'::jsonb)`,
+      [productSpaceId, tenantId, intakeId],
+    );
     const template = await pool.query<{ code: string; weights: Record<string, unknown> }>(
       `SELECT code, weights FROM pcp_templates WHERE status = 'active' ORDER BY code LIMIT 1`,
     );
@@ -64,6 +71,8 @@ describe('platform dynamic events and pcp routes', () => {
       await pool.query('DELETE FROM pcp_weight_tables WHERE pcp_id = ANY($1::text[])', [createdPcpIds]);
     }
     await pool.query('DELETE FROM platform_dynamic_events WHERE platform = $1', [platform]);
+    await pool.query('DELETE FROM product_spaces WHERE product_space_id = $1', [productSpaceId]);
+    await pool.query('DELETE FROM product_intake_applications WHERE intake_id = $1', [intakeId]);
     await pool.query('DELETE FROM staff_api_keys WHERE key_id = ANY($1)', [[opsKeyId, dictKeyId]]);
     await pool.end();
   });
