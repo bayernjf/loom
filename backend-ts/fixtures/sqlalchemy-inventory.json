@@ -1,0 +1,870 @@
+{
+  "source": "loom/backend SQLAlchemy Base.metadata + local PG16",
+  "generated_at": "2026-12-22T08:03:36.507739+00:00",
+  "metadata": {
+    "tables": 78,
+    "columns": 854,
+    "defaults": 275,
+    "onupdate_columns": [
+      "ai_models.updated_at",
+      "ai_scene_routes.updated_at",
+      "c1_industry_thresholds.updated_at",
+      "compliance_wordlist.updated_at",
+      "config_items.updated_at",
+      "g1_category_templates.updated_at",
+      "goal_fit_weights.updated_at",
+      "layer_space_items.updated_at",
+      "packages.updated_at",
+      "pcp_weight_tables.updated_at",
+      "platform_dynamic_events.updated_at",
+      "product_intake_applications.updated_at",
+      "product_spaces.updated_at",
+      "publish_slots.updated_at",
+      "skill_prompts.updated_at",
+      "slot_type_defaults.updated_at"
+    ],
+    "json_columns": [
+      "atom_candidates.matched_words:JSON",
+      "atom_candidates.aliases:JSON",
+      "atom_conflicts.detail:JSON",
+      "audit_logs.actor_roles:JSON",
+      "audit_logs.detail:JSON",
+      "c1_industry_thresholds.keywords:JSON",
+      "c1_records.signals:JSON",
+      "c1_records.top_candidates:JSON",
+      "c7_runs.field_list:JSON",
+      "c7_runs.detail:JSON",
+      "ccr_reports.hits:JSON",
+      "ccr_reports.wordlist_context:JSON",
+      "condition_packages.goals:JSON",
+      "condition_packages.strategy_refs:JSON",
+      "condition_packages.structure_refs:JSON",
+      "condition_packages.expression_refs:JSON",
+      "condition_packages.compliance_result:JSON",
+      "condition_packages.score_detail:JSON",
+      "config_item_versions.value:JSON",
+      "config_items.value:JSON",
+      "config_items.validation:JSON",
+      "content_candidates.body:JSON",
+      "content_candidates.evidence_refs:JSON",
+      "content_candidates.final_body:JSON",
+      "content_languages.markets:JSON",
+      "content_products.review_hits:JSON",
+      "content_products.quality_issues:JSON",
+      "effect_records.metrics:JSON",
+      "fcw_assembly_tasks.slot_ids:JSON",
+      "fcw_assembly_tasks.results:JSON",
+      "fcw_freeze_logs.detail:JSON",
+      "fcw_snapshots.snapshot:JSON",
+      "field_pools.violations:JSON",
+      "final_content_whitelists.score_detail:JSON",
+      "final_content_whitelists.guards:JSON",
+      "g1_category_templates.field_list:JSON",
+      "goal_fit_weights.weights:JSON",
+      "inspiration_entries.tags:JSON",
+      "layer_spaces.dimensions:JSON",
+      "ops_todos.detail:JSON",
+      "packages.payload:JSON",
+      "pcp_recalc_candidates.proposed_weights:JSON",
+      "pcp_recalc_candidates.change_list:JSON",
+      "pcp_templates.weights:JSON",
+      "pcp_weight_tables.weights:JSON",
+      "platform_adapter_candidates.refs:JSON",
+      "pool_options.options:JSON",
+      "product_atom_instances.aliases:JSON",
+      "product_intake_applications.profile:JSON",
+      "product_spaces.profile_snapshot:JSON",
+      "product_spaces.target_languages:JSON",
+      "pwc_pool_configs.target_platforms:JSON",
+      "pws_freeze_logs.detail:JSON",
+      "pws_snapshot_items.payload:JSON",
+      "pws_snapshots.snapshot:JSON",
+      "pws_snapshots.readiness:JSON",
+      "skill_candidates.payload:JSON",
+      "skill_candidates.applied_refs:JSON",
+      "skill_prompt_versions.variables:JSON",
+      "skill_runs.input:JSON",
+      "skill_runs.output:JSON",
+      "slot_type_defaults.defaults:JSON",
+      "staff_api_keys.roles:JSON",
+      "tenants.detail:JSON"
+    ],
+    "foreign_keys": 34,
+    "unique_constraints": 137,
+    "indexes": 174
+  },
+  "live_pg16": {
+    "tables": 79,
+    "columns": 878,
+    "alembic_head": "0072_kup_candidate_skeleton",
+    "live_only_tables": [
+      "kup_candidates"
+    ],
+    "metadata_only_tables": []
+  },
+  "tables": [
+    {
+      "name": "agent_api_keys",
+      "columns": 10,
+      "json_columns": [],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "ai_model_keys",
+      "columns": 9,
+      "json_columns": [],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 1
+    },
+    {
+      "name": "ai_models",
+      "columns": 14,
+      "json_columns": [],
+      "defaults": 7,
+      "onupdates": [
+        "updated_at"
+      ],
+      "foreign_keys": 1
+    },
+    {
+      "name": "ai_scene_routes",
+      "columns": 4,
+      "json_columns": [],
+      "defaults": 1,
+      "onupdates": [
+        "updated_at"
+      ],
+      "foreign_keys": 1
+    },
+    {
+      "name": "atom_batches",
+      "columns": 9,
+      "json_columns": [],
+      "defaults": 4,
+      "onupdates": [],
+      "foreign_keys": 2
+    },
+    {
+      "name": "atom_candidates",
+      "columns": 28,
+      "json_columns": [
+        "matched_words",
+        "aliases"
+      ],
+      "defaults": 5,
+      "onupdates": [],
+      "foreign_keys": 3
+    },
+    {
+      "name": "atom_conflicts",
+      "columns": 7,
+      "json_columns": [
+        "detail"
+      ],
+      "defaults": 2,
+      "onupdates": [],
+      "foreign_keys": 1
+    },
+    {
+      "name": "audit_logs",
+      "columns": 9,
+      "json_columns": [
+        "actor_roles",
+        "detail"
+      ],
+      "defaults": 2,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "c1_industry_thresholds",
+      "columns": 7,
+      "json_columns": [
+        "keywords"
+      ],
+      "defaults": 5,
+      "onupdates": [
+        "updated_at"
+      ],
+      "foreign_keys": 0
+    },
+    {
+      "name": "c1_records",
+      "columns": 11,
+      "json_columns": [
+        "signals",
+        "top_candidates"
+      ],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 1
+    },
+    {
+      "name": "c1_signal_weights",
+      "columns": 5,
+      "json_columns": [],
+      "defaults": 1,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "c7_runs",
+      "columns": 8,
+      "json_columns": [
+        "field_list",
+        "detail"
+      ],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "case_evidence",
+      "columns": 9,
+      "json_columns": [],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "ccr_reports",
+      "columns": 13,
+      "json_columns": [
+        "hits",
+        "wordlist_context"
+      ],
+      "defaults": 4,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "client_access_tokens",
+      "columns": 11,
+      "json_columns": [],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "compliance_wordlist",
+      "columns": 15,
+      "json_columns": [],
+      "defaults": 5,
+      "onupdates": [
+        "updated_at"
+      ],
+      "foreign_keys": 0
+    },
+    {
+      "name": "condition_packages",
+      "columns": 26,
+      "json_columns": [
+        "goals",
+        "strategy_refs",
+        "structure_refs",
+        "expression_refs",
+        "compliance_result",
+        "score_detail"
+      ],
+      "defaults": 13,
+      "onupdates": [],
+      "foreign_keys": 2
+    },
+    {
+      "name": "config_item_versions",
+      "columns": 7,
+      "json_columns": [
+        "value"
+      ],
+      "defaults": 2,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "config_items",
+      "columns": 10,
+      "json_columns": [
+        "value",
+        "validation"
+      ],
+      "defaults": 3,
+      "onupdates": [
+        "updated_at"
+      ],
+      "foreign_keys": 0
+    },
+    {
+      "name": "content_candidates",
+      "columns": 13,
+      "json_columns": [
+        "body",
+        "evidence_refs",
+        "final_body"
+      ],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "content_goals",
+      "columns": 7,
+      "json_columns": [],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "content_languages",
+      "columns": 7,
+      "json_columns": [
+        "markets"
+      ],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "content_products",
+      "columns": 24,
+      "json_columns": [
+        "review_hits",
+        "quality_issues"
+      ],
+      "defaults": 7,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "cp_law_sensitive_domains",
+      "columns": 6,
+      "json_columns": [],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "downgrade_actions",
+      "columns": 6,
+      "json_columns": [],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "effect_claims",
+      "columns": 5,
+      "json_columns": [],
+      "defaults": 1,
+      "onupdates": [],
+      "foreign_keys": 1
+    },
+    {
+      "name": "effect_records",
+      "columns": 14,
+      "json_columns": [
+        "metrics"
+      ],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 1
+    },
+    {
+      "name": "export_jobs",
+      "columns": 11,
+      "json_columns": [],
+      "defaults": 4,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "fcw_assembly_tasks",
+      "columns": 14,
+      "json_columns": [
+        "slot_ids",
+        "results"
+      ],
+      "defaults": 4,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "fcw_freeze_logs",
+      "columns": 9,
+      "json_columns": [
+        "detail"
+      ],
+      "defaults": 2,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "fcw_snapshots",
+      "columns": 17,
+      "json_columns": [
+        "snapshot"
+      ],
+      "defaults": 2,
+      "onupdates": [],
+      "foreign_keys": 1
+    },
+    {
+      "name": "field_pools",
+      "columns": 13,
+      "json_columns": [
+        "violations"
+      ],
+      "defaults": 7,
+      "onupdates": [],
+      "foreign_keys": 1
+    },
+    {
+      "name": "final_content_whitelists",
+      "columns": 26,
+      "json_columns": [
+        "score_detail",
+        "guards"
+      ],
+      "defaults": 6,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "fp_dimensions",
+      "columns": 15,
+      "json_columns": [],
+      "defaults": 5,
+      "onupdates": [],
+      "foreign_keys": 1
+    },
+    {
+      "name": "fp_source_routes",
+      "columns": 5,
+      "json_columns": [],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "g1_categories",
+      "columns": 7,
+      "json_columns": [],
+      "defaults": 4,
+      "onupdates": [],
+      "foreign_keys": 2
+    },
+    {
+      "name": "g1_category_templates",
+      "columns": 4,
+      "json_columns": [
+        "field_list"
+      ],
+      "defaults": 3,
+      "onupdates": [
+        "updated_at"
+      ],
+      "foreign_keys": 1
+    },
+    {
+      "name": "g2_field_candidates",
+      "columns": 11,
+      "json_columns": [],
+      "defaults": 4,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "g2_fields",
+      "columns": 4,
+      "json_columns": [],
+      "defaults": 1,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "goal_fit_weights",
+      "columns": 4,
+      "json_columns": [
+        "weights"
+      ],
+      "defaults": 0,
+      "onupdates": [
+        "updated_at"
+      ],
+      "foreign_keys": 0
+    },
+    {
+      "name": "import_jobs",
+      "columns": 17,
+      "json_columns": [],
+      "defaults": 7,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "inspiration_entries",
+      "columns": 10,
+      "json_columns": [
+        "tags"
+      ],
+      "defaults": 5,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "law_reviews",
+      "columns": 10,
+      "json_columns": [],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "layer_space_items",
+      "columns": 8,
+      "json_columns": [],
+      "defaults": 3,
+      "onupdates": [
+        "updated_at"
+      ],
+      "foreign_keys": 0
+    },
+    {
+      "name": "layer_spaces",
+      "columns": 6,
+      "json_columns": [
+        "dimensions"
+      ],
+      "defaults": 2,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "ops_todos",
+      "columns": 13,
+      "json_columns": [
+        "detail"
+      ],
+      "defaults": 4,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "packages",
+      "columns": 14,
+      "json_columns": [
+        "payload"
+      ],
+      "defaults": 5,
+      "onupdates": [
+        "updated_at"
+      ],
+      "foreign_keys": 0
+    },
+    {
+      "name": "pcp_recalc_candidates",
+      "columns": 16,
+      "json_columns": [
+        "proposed_weights",
+        "change_list"
+      ],
+      "defaults": 5,
+      "onupdates": [],
+      "foreign_keys": 1
+    },
+    {
+      "name": "pcp_templates",
+      "columns": 6,
+      "json_columns": [
+        "weights"
+      ],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "pcp_weight_tables",
+      "columns": 10,
+      "json_columns": [
+        "weights"
+      ],
+      "defaults": 3,
+      "onupdates": [
+        "updated_at"
+      ],
+      "foreign_keys": 0
+    },
+    {
+      "name": "platform_adapter_candidates",
+      "columns": 20,
+      "json_columns": [
+        "refs"
+      ],
+      "defaults": 7,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "platform_dynamic_events",
+      "columns": 12,
+      "json_columns": [],
+      "defaults": 3,
+      "onupdates": [
+        "updated_at"
+      ],
+      "foreign_keys": 0
+    },
+    {
+      "name": "platform_rules",
+      "columns": 11,
+      "json_columns": [],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "pool_options",
+      "columns": 6,
+      "json_columns": [
+        "options"
+      ],
+      "defaults": 4,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "product_atom_instances",
+      "columns": 21,
+      "json_columns": [
+        "aliases"
+      ],
+      "defaults": 5,
+      "onupdates": [],
+      "foreign_keys": 3
+    },
+    {
+      "name": "product_intake_applications",
+      "columns": 8,
+      "json_columns": [
+        "profile"
+      ],
+      "defaults": 4,
+      "onupdates": [
+        "updated_at"
+      ],
+      "foreign_keys": 0
+    },
+    {
+      "name": "product_spaces",
+      "columns": 13,
+      "json_columns": [
+        "profile_snapshot",
+        "target_languages"
+      ],
+      "defaults": 6,
+      "onupdates": [
+        "updated_at"
+      ],
+      "foreign_keys": 3
+    },
+    {
+      "name": "publish_slots",
+      "columns": 20,
+      "json_columns": [],
+      "defaults": 9,
+      "onupdates": [
+        "updated_at"
+      ],
+      "foreign_keys": 0
+    },
+    {
+      "name": "pwc_combo_items",
+      "columns": 5,
+      "json_columns": [],
+      "defaults": 1,
+      "onupdates": [],
+      "foreign_keys": 2
+    },
+    {
+      "name": "pwc_platform_states",
+      "columns": 6,
+      "json_columns": [],
+      "defaults": 2,
+      "onupdates": [],
+      "foreign_keys": 1
+    },
+    {
+      "name": "pwc_pool_configs",
+      "columns": 6,
+      "json_columns": [
+        "target_platforms"
+      ],
+      "defaults": 2,
+      "onupdates": [],
+      "foreign_keys": 1
+    },
+    {
+      "name": "pwc_usage_records",
+      "columns": 8,
+      "json_columns": [],
+      "defaults": 2,
+      "onupdates": [],
+      "foreign_keys": 1
+    },
+    {
+      "name": "pws_freeze_logs",
+      "columns": 10,
+      "json_columns": [
+        "detail"
+      ],
+      "defaults": 2,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "pws_snapshot_items",
+      "columns": 7,
+      "json_columns": [
+        "payload"
+      ],
+      "defaults": 2,
+      "onupdates": [],
+      "foreign_keys": 1
+    },
+    {
+      "name": "pws_snapshots",
+      "columns": 18,
+      "json_columns": [
+        "snapshot",
+        "readiness"
+      ],
+      "defaults": 2,
+      "onupdates": [],
+      "foreign_keys": 1
+    },
+    {
+      "name": "restock_claims",
+      "columns": 5,
+      "json_columns": [],
+      "defaults": 2,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "restock_retry_state",
+      "columns": 5,
+      "json_columns": [],
+      "defaults": 2,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "skill_candidates",
+      "columns": 17,
+      "json_columns": [
+        "payload",
+        "applied_refs"
+      ],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "skill_prompt_versions",
+      "columns": 8,
+      "json_columns": [
+        "variables"
+      ],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "skill_prompts",
+      "columns": 4,
+      "json_columns": [],
+      "defaults": 1,
+      "onupdates": [
+        "updated_at"
+      ],
+      "foreign_keys": 0
+    },
+    {
+      "name": "skill_runs",
+      "columns": 20,
+      "json_columns": [
+        "input",
+        "output"
+      ],
+      "defaults": 2,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "slot_type_defaults",
+      "columns": 6,
+      "json_columns": [
+        "defaults"
+      ],
+      "defaults": 1,
+      "onupdates": [
+        "updated_at"
+      ],
+      "foreign_keys": 0
+    },
+    {
+      "name": "staff_api_keys",
+      "columns": 12,
+      "json_columns": [
+        "roles"
+      ],
+      "defaults": 4,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "sweep_tick_claims",
+      "columns": 5,
+      "json_columns": [],
+      "defaults": 2,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "tenants",
+      "columns": 12,
+      "json_columns": [
+        "detail"
+      ],
+      "defaults": 4,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "video_generation_tasks",
+      "columns": 24,
+      "json_columns": [],
+      "defaults": 8,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "video_objects",
+      "columns": 9,
+      "json_columns": [],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 0
+    },
+    {
+      "name": "video_segments",
+      "columns": 12,
+      "json_columns": [],
+      "defaults": 3,
+      "onupdates": [],
+      "foreign_keys": 0
+    }
+  ]
+}

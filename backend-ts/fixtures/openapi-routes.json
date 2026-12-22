@@ -1,0 +1,1114 @@
+{
+  "source": "loom/backend FastAPI app.openapi()",
+  "path_count": 232,
+  "operation_count": 275,
+  "methods": [
+    "DELETE",
+    "GET",
+    "PATCH",
+    "POST",
+    "PUT"
+  ],
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/.well-known/agent-card.json"
+    },
+    {
+      "method": "GET",
+      "path": "/.well-known/agent.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/a2a/agent-card"
+    },
+    {
+      "method": "POST",
+      "path": "/api/a2a/tasks"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/agent-keys"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/agent-keys"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/agent-keys/{key_id}/revoke"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/ai-model-keys/{key_id}/revoke"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/ai-models"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/ai-models"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/ai-models/hub-status"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/ai-models/hub-sync"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/admin/ai-models/{model_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/ai-models/{model_id}/keys"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/ai-models/{model_id}/keys"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/ai-scene-routes"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/ai-scene-routes/{scene}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/c1/industries"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/c1/industries"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/admin/c1/industries/{industry}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/admin/c1/industries/{industry}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/c1/signal-weights"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/c1/signal-weights"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/change-ledger"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/client-keys"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/client-keys"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/client-keys/{token_id}/revoke"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/compliance-wordlist"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/compliance-wordlist"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/admin/compliance-wordlist/{entry_id}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/compliance-wordlist/{entry_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/config"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/config/{key}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/config/{key}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/config/{key}/history"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/config/{key}/rollback"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/content-goal-mix"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/content-goals"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/content-goals"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/content-goals/{code}/archive"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/content-languages"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/content-languages"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/content-languages/{code}/archive"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/content/needs-attention"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/content/ready-to-publish"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/content/{content_id}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/content/{content_id}/publish-info"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/content/{content_id}/script-recheck"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/content/{content_id}/video-generation-tasks"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/content/{content_id}/video-objects"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/content/{content_id}/video-objects"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/content/{content_id}/video-segments"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/content/{content_id}/video-segments"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/cp-law-domains"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/cp-law-domains"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/admin/cp-law-domains/{domain_id}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/cp-law-domains/{domain_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/dashboards/review-workload"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/dashboards/token-cost"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/downgrade-actions"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/downgrade-actions"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/downgrade-actions/{code}/archive"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/effects"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/effects/claims"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/effects/claims/batch"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/effects/claims/unclaim"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/effects/orphans"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/fcw"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/fcw/{final_id}/material"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/fcw/{final_id}/revoke"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/fit-weights"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/fit-weights"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/fp-source-routes"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/admin/fp-source-routes/{route}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/fp-source-routes/{route}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/g2-candidates"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/g2-candidates/{candidate_id}/promote"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/inspiration-entries"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/inspiration-entries"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/admin/inspiration-entries/{entry_id}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/inspiration-entries/{entry_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/layer-spaces"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/layer-spaces/items"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/admin/layer-spaces/items/{item_id}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/layer-spaces/items/{item_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/layer-spaces/items/{item_id}/impact"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/ops-todos/sweep"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/packages/reuse-pending"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/pcp-recalc/candidates"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/pcp-recalc/candidates"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/pcp-recalc/candidates/{candidate_id}/approve"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/pcp-recalc/candidates/{candidate_id}/reject"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/pcp-templates"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/platform-adapter/candidates"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/platform-adapter/candidates"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/platform-adapter/candidates/{candidate_id}/approve"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/platform-adapter/candidates/{candidate_id}/reject"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/platform-adapter/preview"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/platform-dynamic-events"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/platform-dynamic-events"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/admin/platform-dynamic-events/{event_id}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/platform-dynamic-events/{event_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/platform-rules"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/platform-rules"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/platform-rules/match"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/admin/platform-rules/{rule_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/pool-options"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/pool-options"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/pool-options/{pool}/archive"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/publish-slots"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/publish-slots"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/publish-slots/ai-candidate"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/admin/publish-slots/{slot_id}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/publish-slots/{slot_id}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/publish-slots/{slot_id}/approve"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/publish-slots/{slot_id}/fit-score"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/restock/run"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/skill-prompts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/skill-prompts/{skill_id}/versions"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/skill-prompts/{skill_id}/versions"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/skill-prompts/{skill_id}/versions/{version}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/sla/run"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/sla/todos"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/slot-type-defaults"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/slot-type-defaults"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/staff-keys"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/staff-keys"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/staff-keys/{key_id}/revoke"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/tenants"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/tenants"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/tenants/{tenant_id}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/tenants/{tenant_id}/change-plan"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/tenants/{tenant_id}/pause"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/tenants/{tenant_id}/resume"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/tenants/{tenant_id}/token-usage"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/video-generation-tasks"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/video-generation-tasks/{task_id}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/video-generation-tasks/{task_id}/approve"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/video-generation-tasks/{task_id}/attach-to-content"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/video-generation-tasks/{task_id}/reject"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/video-generation-tasks/{task_id}/sync"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/video-objects/{object_id}/stream"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/video-segments/{segment_id}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai-select/suggest"
+    },
+    {
+      "method": "POST",
+      "path": "/api/atom-candidates/batch-approve"
+    },
+    {
+      "method": "POST",
+      "path": "/api/atom-candidates/{candidate_id}/approve"
+    },
+    {
+      "method": "POST",
+      "path": "/api/atom-candidates/{candidate_id}/evidence"
+    },
+    {
+      "method": "POST",
+      "path": "/api/atom-candidates/{candidate_id}/evidence/ai-supplement"
+    },
+    {
+      "method": "POST",
+      "path": "/api/atom-candidates/{candidate_id}/reject"
+    },
+    {
+      "method": "POST",
+      "path": "/api/atom-candidates/{candidate_id}/revive"
+    },
+    {
+      "method": "POST",
+      "path": "/api/atom-candidates/{candidate_id}/risk-override"
+    },
+    {
+      "method": "GET",
+      "path": "/api/atom-clusters/{cluster_id}/members"
+    },
+    {
+      "method": "POST",
+      "path": "/api/atom-clusters/{cluster_id}/resolve"
+    },
+    {
+      "method": "POST",
+      "path": "/api/atoms/{atom_id}/archive"
+    },
+    {
+      "method": "POST",
+      "path": "/api/atoms/{atom_id}/compliance-resume"
+    },
+    {
+      "method": "POST",
+      "path": "/api/atoms/{atom_id}/compliance-suspend"
+    },
+    {
+      "method": "POST",
+      "path": "/api/atoms/{atom_id}/deprecate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/atoms/{atom_id}/freeze"
+    },
+    {
+      "method": "POST",
+      "path": "/api/atoms/{atom_id}/reject"
+    },
+    {
+      "method": "POST",
+      "path": "/api/atoms/{atom_id}/restore"
+    },
+    {
+      "method": "POST",
+      "path": "/api/atoms/{atom_id}/unfreeze"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/model-hub/callback"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/model-hub/login"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/model-hub/logout"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/model-hub/me"
+    },
+    {
+      "method": "GET",
+      "path": "/api/categories"
+    },
+    {
+      "method": "POST",
+      "path": "/api/categories"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/categories/{category_id}/template"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ccr/{ccr_id}/approve-downgrades"
+    },
+    {
+      "method": "GET",
+      "path": "/api/compliance/ccr-history"
+    },
+    {
+      "method": "GET",
+      "path": "/api/compliance/ccr/{ccr_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/compliance/law-reviews"
+    },
+    {
+      "method": "GET",
+      "path": "/api/compliance/overview"
+    },
+    {
+      "method": "GET",
+      "path": "/api/compliance/wordlist"
+    },
+    {
+      "method": "GET",
+      "path": "/api/content"
+    },
+    {
+      "method": "GET",
+      "path": "/api/content/eligible-languages"
+    },
+    {
+      "method": "POST",
+      "path": "/api/content/generate"
+    },
+    {
+      "method": "GET",
+      "path": "/api/content/languages"
+    },
+    {
+      "method": "GET",
+      "path": "/api/content/{content_id}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/content/{content_id}/approve"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/content/{content_id}/body"
+    },
+    {
+      "method": "POST",
+      "path": "/api/content/{content_id}/discard"
+    },
+    {
+      "method": "POST",
+      "path": "/api/content/{content_id}/regenerate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/content/{content_id}/reject"
+    },
+    {
+      "method": "POST",
+      "path": "/api/content/{content_id}/revise"
+    },
+    {
+      "method": "POST",
+      "path": "/api/effect-callback"
+    },
+    {
+      "method": "GET",
+      "path": "/api/effects/analytics"
+    },
+    {
+      "method": "POST",
+      "path": "/api/effects/backfill"
+    },
+    {
+      "method": "GET",
+      "path": "/api/effects/backfill/jobs"
+    },
+    {
+      "method": "POST",
+      "path": "/api/effects/backfill/jobs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/effects/backfill/jobs/{job_id}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/effects/backfill/upload"
+    },
+    {
+      "method": "POST",
+      "path": "/api/effects/backfill/upload-excel"
+    },
+    {
+      "method": "GET",
+      "path": "/api/exports/fcw.csv"
+    },
+    {
+      "method": "GET",
+      "path": "/api/exports/fcw.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/exports/jobs"
+    },
+    {
+      "method": "POST",
+      "path": "/api/exports/jobs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/exports/jobs/{job_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/exports/jobs/{job_id}/download"
+    },
+    {
+      "method": "GET",
+      "path": "/api/fcw"
+    },
+    {
+      "method": "POST",
+      "path": "/api/fcw/assemble"
+    },
+    {
+      "method": "POST",
+      "path": "/api/fcw/assemble/preview"
+    },
+    {
+      "method": "POST",
+      "path": "/api/fcw/assembly-tasks"
+    },
+    {
+      "method": "GET",
+      "path": "/api/fcw/assembly-tasks/{task_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/fcw/{final_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/fcw/{final_id}/material.json"
+    },
+    {
+      "method": "POST",
+      "path": "/api/field-pools/{pool_id}/dimensions/{dimension_id}/restore"
+    },
+    {
+      "method": "POST",
+      "path": "/api/field-pools/{pool_id}/gate"
+    },
+    {
+      "method": "GET",
+      "path": "/api/intakes"
+    },
+    {
+      "method": "POST",
+      "path": "/api/intakes"
+    },
+    {
+      "method": "GET",
+      "path": "/api/intakes/ops-queue"
+    },
+    {
+      "method": "GET",
+      "path": "/api/intakes/overview"
+    },
+    {
+      "method": "GET",
+      "path": "/api/intakes/{intake_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/intakes/{intake_id}/allowed-events"
+    },
+    {
+      "method": "POST",
+      "path": "/api/intakes/{intake_id}/c1-recognition"
+    },
+    {
+      "method": "POST",
+      "path": "/api/intakes/{intake_id}/c1-recognition/llm-invoke"
+    },
+    {
+      "method": "POST",
+      "path": "/api/intakes/{intake_id}/c7-runs"
+    },
+    {
+      "method": "POST",
+      "path": "/api/intakes/{intake_id}/c7/llm-resolve"
+    },
+    {
+      "method": "POST",
+      "path": "/api/intakes/{intake_id}/ops-decision"
+    },
+    {
+      "method": "GET",
+      "path": "/api/intakes/{intake_id}/product-space"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/intakes/{intake_id}/profile"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/intakes/{intake_id}/target-languages"
+    },
+    {
+      "method": "POST",
+      "path": "/api/intakes/{intake_id}/transitions"
+    },
+    {
+      "method": "POST",
+      "path": "/api/law-reviews/{law_review_id}/decision"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/packages/{package_id}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/packages/{package_id}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/pcp/{pcp_id}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/product-spaces/{product_space_id}/atom-batches"
+    },
+    {
+      "method": "POST",
+      "path": "/api/product-spaces/{product_space_id}/atom-batches/llm-expand"
+    },
+    {
+      "method": "GET",
+      "path": "/api/product-spaces/{product_space_id}/atom-candidates"
+    },
+    {
+      "method": "GET",
+      "path": "/api/product-spaces/{product_space_id}/atoms"
+    },
+    {
+      "method": "GET",
+      "path": "/api/product-spaces/{product_space_id}/fcw"
+    },
+    {
+      "method": "POST",
+      "path": "/api/product-spaces/{product_space_id}/field-pools"
+    },
+    {
+      "method": "GET",
+      "path": "/api/product-spaces/{product_space_id}/field-pools/current"
+    },
+    {
+      "method": "POST",
+      "path": "/api/product-spaces/{product_space_id}/field-pools/llm-plan"
+    },
+    {
+      "method": "GET",
+      "path": "/api/product-spaces/{product_space_id}/packages"
+    },
+    {
+      "method": "POST",
+      "path": "/api/product-spaces/{product_space_id}/packages"
+    },
+    {
+      "method": "GET",
+      "path": "/api/product-spaces/{product_space_id}/pcp"
+    },
+    {
+      "method": "POST",
+      "path": "/api/product-spaces/{product_space_id}/pcp"
+    },
+    {
+      "method": "GET",
+      "path": "/api/product-spaces/{product_space_id}/pwc-pool-config"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/product-spaces/{product_space_id}/pwc-pool-config"
+    },
+    {
+      "method": "POST",
+      "path": "/api/product-spaces/{product_space_id}/pwc/consume"
+    },
+    {
+      "method": "POST",
+      "path": "/api/product-spaces/{product_space_id}/pwc/funnel"
+    },
+    {
+      "method": "POST",
+      "path": "/api/product-spaces/{product_space_id}/pwc/llm-build"
+    },
+    {
+      "method": "GET",
+      "path": "/api/product-spaces/{product_space_id}/pwcs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/product-spaces/{product_space_id}/pws"
+    },
+    {
+      "method": "POST",
+      "path": "/api/product-spaces/{product_space_id}/pws/evaluate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/product-spaces/{product_space_id}/pws/freeze"
+    },
+    {
+      "method": "GET",
+      "path": "/api/product-spaces/{product_space_id}/pws/readiness"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/product-spaces/{product_space_id}/target-languages"
+    },
+    {
+      "method": "POST",
+      "path": "/api/pwcs/{pwc_id}/archive"
+    },
+    {
+      "method": "POST",
+      "path": "/api/pwcs/{pwc_id}/gate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/pwcs/{pwc_id}/hot"
+    },
+    {
+      "method": "GET",
+      "path": "/api/pws/{pws_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/pws/{pws_id}/ccr"
+    },
+    {
+      "method": "GET",
+      "path": "/api/pws/{pws_id}/ccr/gate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/pws/{pws_id}/ccr/run"
+    },
+    {
+      "method": "GET",
+      "path": "/api/pws/{pws_id}/law-reviews"
+    },
+    {
+      "method": "POST",
+      "path": "/api/pws/{pws_id}/revoke"
+    },
+    {
+      "method": "POST",
+      "path": "/api/review-workbench/batch-approve"
+    },
+    {
+      "method": "GET",
+      "path": "/api/review-workbench/candidates"
+    },
+    {
+      "method": "GET",
+      "path": "/api/skill-candidates"
+    },
+    {
+      "method": "POST",
+      "path": "/api/skill-candidates/{candidate_id}/decision"
+    },
+    {
+      "method": "GET",
+      "path": "/api/skill-runs"
+    },
+    {
+      "method": "POST",
+      "path": "/api/skill-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/skill-runs/{run_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tenants/{tenant_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/content"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/content/requests"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/content/{candidate_id}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/content/{candidate_id}/review"
+    },
+    {
+      "method": "GET",
+      "path": "/healthz"
+    },
+    {
+      "method": "POST",
+      "path": "/mcp"
+    },
+    {
+      "method": "GET",
+      "path": "/metrics"
+    }
+  ]
+}
