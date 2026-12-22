@@ -34,6 +34,21 @@ import {
 } from './core/content_languages.js';
 import { goalMixSummary, parseDateParam } from './core/goal_mix.js';
 import {
+  approveSlotCandidate,
+  archivePublishSlot,
+  computeSlotFitScore,
+  createAiSlotCandidate,
+  createPublishSlot,
+  listPublishSlots,
+  updatePublishSlot,
+} from './core/publish_slots.js';
+import {
+  archivePlatformRule,
+  createPlatformRule,
+  listPlatformRules,
+  matchPlatformRules,
+} from './core/platform_rules.js';
+import {
   archivePoolOption,
   listFitWeights,
   listPcpTemplates,
@@ -143,6 +158,65 @@ const contentLanguageSchema = z.object({
 });
 
 const contentLanguageArchiveSchema = z.object({ actor: actorSchema });
+
+const ruleItemSchema = z.object({
+  selector_level: z.string().min(1),
+  platform: z.string().nullable().optional().default(null),
+  slot_type: z.string().nullable().optional().default(null),
+  slot_id: z.string().nullable().optional().default(null),
+  country: z.string().nullable().optional().default(null),
+  effect: z.string().min(1),
+  note: z.string().nullable().optional().default(null),
+});
+
+const ruleCreateSchema = z.object({
+  item: ruleItemSchema,
+  overwrite: z.boolean().default(false),
+  actor: actorSchema,
+});
+
+const actorOnlySchema = z.object({ actor: actorSchema });
+
+const slotItemSchema = z.object({
+  platform: z.string().min(1),
+  code: z.string().min(1),
+  name: z.string().min(1),
+  slot_type: z.string().min(1),
+  chars_max: z.number().int().min(0).nullable().optional().default(null),
+  dur_min: z.number().int().min(0).nullable().optional().default(null),
+  dur_max: z.number().int().min(0).nullable().optional().default(null),
+  traffic: z.number().min(0).max(100).default(0),
+  safe: z.number().min(0).max(100).default(0),
+  conv: z.number().min(0).max(100).default(0),
+  load: z.number().min(0).max(100).default(0),
+  risk: z.string().nullable().optional().default(null),
+  gate: z.string().default('approved'),
+  source_url: z.string().nullable().optional().default(null),
+});
+
+const slotUpsertSchema = z.object({ item: slotItemSchema, actor: actorSchema });
+
+const slotAiCandidateItemSchema = z.object({
+  platform: z.string().min(1),
+  code: z.string().min(1),
+  name: z.string().min(1),
+  slot_type: z.string().min(1),
+  chars_max: z.number().int().min(0).nullable().optional().default(null),
+  dur_min: z.number().int().min(0).nullable().optional().default(null),
+  dur_max: z.number().int().min(0).nullable().optional().default(null),
+  risk: z.string().nullable().optional().default(null),
+  source_url: z.string().nullable().optional().default(null),
+}).strict();
+
+const slotAiCandidateSchema = z.object({ item: slotAiCandidateItemSchema, actor: actorSchema });
+
+const slotApproveSchema = z.object({
+  traffic: z.number().min(0).max(100),
+  safe: z.number().min(0).max(100),
+  conv: z.number().min(0).max(100),
+  load: z.number().min(0).max(100),
+  actor: actorSchema,
+});
 
 const fitWeightSchema = z.object({
   goal: z.string(),
@@ -664,6 +738,175 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       product_space_id: productSpaceId,
       date_from: parseDateParam(query.date_from, 'date_from'),
       date_to: parseDateParam(query.date_to, 'date_to'),
+    });
+  });
+
+  app.get('/api/admin/publish-slots', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const query = request.query as Record<string, unknown>;
+    const platform = typeof query.platform === 'string' && query.platform ? query.platform : null;
+    const status = query.status === undefined ? 'active' : (typeof query.status === 'string' && query.status ? query.status : null);
+    const gate = typeof query.gate === 'string' && query.gate ? query.gate : null;
+    return listPublishSlots(options.pool, { platform, status, gate });
+  });
+
+  app.post('/api/admin/publish-slots/ai-candidate', async (request, reply) => {
+    const body = parseInput(slotAiCandidateSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const slot = await createAiSlotCandidate(
+      options.pool,
+      {
+        platform: body.item.platform,
+        code: body.item.code,
+        name: body.item.name,
+        slot_type: body.item.slot_type,
+        chars_max: body.item.chars_max ?? null,
+        dur_min: body.item.dur_min ?? null,
+        dur_max: body.item.dur_max ?? null,
+        risk: body.item.risk ?? null,
+        source_url: body.item.source_url ?? null,
+      },
+      actor,
+      via,
+    );
+    return reply.status(201).send(slot);
+  });
+
+  app.post('/api/admin/publish-slots/:slot_id/approve', async (request) => {
+    const body = parseInput(slotApproveSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { slot_id: slotId } = request.params as { slot_id: string };
+    return approveSlotCandidate(
+      options.pool,
+      slotId,
+      { traffic: body.traffic, safe: body.safe, conv: body.conv, load: body.load },
+      actor,
+      via,
+    );
+  });
+
+  app.post('/api/admin/publish-slots', async (request, reply) => {
+    const body = parseInput(slotUpsertSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const slot = await createPublishSlot(
+      options.pool,
+      {
+        platform: body.item.platform,
+        code: body.item.code,
+        name: body.item.name,
+        slot_type: body.item.slot_type,
+        chars_max: body.item.chars_max ?? null,
+        dur_min: body.item.dur_min ?? null,
+        dur_max: body.item.dur_max ?? null,
+        traffic: body.item.traffic,
+        safe: body.item.safe,
+        conv: body.item.conv,
+        load: body.item.load,
+        risk: body.item.risk ?? null,
+        gate: body.item.gate,
+        source_url: body.item.source_url ?? null,
+      },
+      actor,
+      via,
+    );
+    return reply.status(201).send(slot);
+  });
+
+  app.put('/api/admin/publish-slots/:slot_id', async (request) => {
+    const body = parseInput(slotUpsertSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { slot_id: slotId } = request.params as { slot_id: string };
+    return updatePublishSlot(
+      options.pool,
+      slotId,
+      {
+        platform: body.item.platform,
+        code: body.item.code,
+        name: body.item.name,
+        slot_type: body.item.slot_type,
+        chars_max: body.item.chars_max ?? null,
+        dur_min: body.item.dur_min ?? null,
+        dur_max: body.item.dur_max ?? null,
+        traffic: body.item.traffic,
+        safe: body.item.safe,
+        conv: body.item.conv,
+        load: body.item.load,
+        risk: body.item.risk ?? null,
+        gate: body.item.gate,
+        source_url: body.item.source_url ?? null,
+      },
+      actor,
+      via,
+    );
+  });
+
+  app.delete('/api/admin/publish-slots/:slot_id', async (request, reply) => {
+    parseInput(actorOnlySchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { slot_id: slotId } = request.params as { slot_id: string };
+    await archivePublishSlot(options.pool, slotId, actor, via);
+    return reply.status(204).send();
+  });
+
+  app.get('/api/admin/publish-slots/:slot_id/fit-score', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const query = request.query as Record<string, unknown>;
+    const goal = typeof query.goal === 'string' ? query.goal : '';
+    if (!goal) throw new AppError(422, 'goal is required');
+    const { slot_id: slotId } = request.params as { slot_id: string };
+    return computeSlotFitScore(options.pool, slotId, goal);
+  });
+
+  app.get('/api/admin/platform-rules', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const query = request.query as Record<string, unknown>;
+    const platform = typeof query.platform === 'string' && query.platform ? query.platform : null;
+    const slotType = typeof query.slot_type === 'string' && query.slot_type ? query.slot_type : null;
+    const status = query.status === undefined ? 'active' : (typeof query.status === 'string' && query.status ? query.status : null);
+    return listPlatformRules(options.pool, { platform, slot_type: slotType, status });
+  });
+
+  app.post('/api/admin/platform-rules', async (request, reply) => {
+    const body = parseInput(ruleCreateSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const rule = await createPlatformRule(
+      options.pool,
+      {
+        selector_level: body.item.selector_level,
+        platform: body.item.platform ?? null,
+        slot_type: body.item.slot_type ?? null,
+        slot_id: body.item.slot_id ?? null,
+        country: body.item.country ?? null,
+        effect: body.item.effect,
+        note: body.item.note ?? null,
+      },
+      body.overwrite,
+      actor,
+      via,
+    );
+    return reply.status(201).send(rule);
+  });
+
+  app.delete('/api/admin/platform-rules/:rule_id', async (request, reply) => {
+    parseInput(actorOnlySchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { rule_id: ruleId } = request.params as { rule_id: string };
+    await archivePlatformRule(options.pool, ruleId, actor, via);
+    return reply.status(204).send();
+  });
+
+  app.get('/api/admin/platform-rules/match', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const query = request.query as Record<string, unknown>;
+    const platform = typeof query.platform === 'string' ? query.platform : '';
+    const slotType = typeof query.slot_type === 'string' ? query.slot_type : '';
+    if (!platform) throw new AppError(422, 'platform is required');
+    if (!slotType) throw new AppError(422, 'slot_type is required');
+    return matchPlatformRules(options.pool, {
+      platform,
+      slot_type: slotType,
+      slot_id: typeof query.slot_id === 'string' && query.slot_id ? query.slot_id : null,
+      country: typeof query.country === 'string' && query.country ? query.country : null,
     });
   });
 
