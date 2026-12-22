@@ -127,11 +127,22 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     httpLatency.observe(seconds, labels);
   });
 
-  app.setErrorHandler((error, _request, reply) => {
+  app.setErrorHandler((error, request, reply) => {
     if (error instanceof AppError) {
       return reply.code(error.statusCode).send({ detail: error.detail });
     }
-    return reply.code(500).send({ detail: 'internal server error' });
+    const maybeStatus = (error as { statusCode?: unknown }).statusCode;
+    if (typeof maybeStatus === 'number' && maybeStatus >= 400 && maybeStatus < 500) {
+      return reply.code(maybeStatus).send({ detail: (error as Error).message });
+    }
+    console.error(`unhandled error on ${request.method} ${request.url}`, error);
+    return reply.code(500).send({
+      type: 'about:blank',
+      title: 'Internal Server Error',
+      status: 500,
+      detail: 'internal error',
+      instance: request.url,
+    });
   });
 
   app.setNotFoundHandler((_request, reply) => {
