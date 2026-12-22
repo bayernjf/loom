@@ -19,9 +19,12 @@ import {
 import { AppError } from './errors.js';
 import {
   getConfigItem,
+  listConfigHistory,
   listConfigItems,
+  rollbackConfigItem,
   updateConfigItem,
   type Actor,
+  type ConfigItemView,
 } from './core/config_center.js';
 import { publishInvalidationBestEffort, type ConfigPublisher } from './core/config_broadcast.js';
 import type { ConfigCache } from './core/config_cache.js';
@@ -71,6 +74,12 @@ const revokeSchema = z.object({ actor: actorSchema });
 
 const configUpdateSchema = z.object({
   value: z.unknown(),
+  change_note: z.string().max(255).nullable().optional(),
+  actor: actorSchema,
+});
+
+const configRollbackSchema = z.object({
+  target_version: z.number().int(),
   change_note: z.string().max(255).nullable().optional(),
   actor: actorSchema,
 });
@@ -276,6 +285,20 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     return getConfigItem(db, key);
   });
 
+  app.get('/api/admin/config/:key/history', async (request) => {
+    const actor = await resolveReadActor(request, options.pool, options.staffAuthEnabled);
+    void actor;
+    const { key } = request.params as { key: string };
+    return listConfigHistory(db, key);
+  });
+
+  async function publishConfigSideEffects(view: ConfigItemView): Promise<void> {
+    options.configCache?.apply({ [view.key]: view.value }, { [view.key]: view.version });
+    await publishInvalidationBestEffort(options.configPublisher, view.key, (error) => {
+      console.error('publish config invalidation failed; peer replicas may serve stale cache', error);
+    });
+  }
+
   app.put('/api/admin/config/:key', async (request) => {
     const body = parseInput(configUpdateSchema, request.body);
     const { actor, via } = await resolveWriteActor(
@@ -292,10 +315,27 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     } = { value: body.value, actor };
     if (body.change_note !== undefined) input.change_note = body.change_note;
     const view = await updateConfigItem(options.pool, key, input, via);
-    options.configCache?.apply({ [view.key]: view.value }, { [view.key]: view.version });
-    await publishInvalidationBestEffort(options.configPublisher, view.key, (error) => {
-      console.error('publish config invalidation failed; peer replicas may serve stale cache', error);
-    });
+    await publishConfigSideEffects(view);
+    return view;
+  });
+
+  app.post('/api/admin/config/:key/rollback', async (request) => {
+    const body = parseInput(configRollbackSchema, request.body);
+    const { actor, via } = await resolveWriteActor(
+      request,
+      options.pool,
+      options.staffAuthEnabled,
+      body.actor,
+    );
+    const { key } = request.params as { key: string };
+    const input: {
+      target_version: number;
+      change_note?: string | null;
+      actor: Actor;
+    } = { target_version: body.target_version, actor };
+    if (body.change_note !== undefined) input.change_note = body.change_note;
+    const view = await rollbackConfigItem(options.pool, key, input, via);
+    await publishConfigSideEffects(view);
     return view;
   });
 

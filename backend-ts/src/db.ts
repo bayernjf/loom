@@ -14,8 +14,19 @@ export interface ConfigItemTable {
   updated_at: Date | string;
 }
 
+export interface ConfigItemVersionTable {
+  version_id: string;
+  key: string;
+  version: number;
+  value: unknown;
+  change_note: string | null;
+  changed_by: string | null;
+  created_at: Date | string;
+}
+
 export interface Database {
   config_items: ConfigItemTable;
+  config_item_versions: ConfigItemVersionTable;
 }
 
 export function createDb(pool: Pool): Kysely<Database> {

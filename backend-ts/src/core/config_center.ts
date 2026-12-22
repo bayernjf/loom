@@ -44,6 +44,28 @@ export interface UpdateConfigInput {
   actor: Actor;
 }
 
+export interface RollbackConfigInput {
+  target_version: number;
+  change_note?: string | null;
+  actor: Actor;
+}
+
+export interface ConfigVersionRow {
+  version: number;
+  value: unknown;
+  change_note: string | null;
+  changed_by: string | null;
+  created_at: Date | string;
+}
+
+export interface ConfigVersionView {
+  version: number;
+  value: unknown;
+  change_note: string | null;
+  changed_by: string | null;
+  created_at: string | null;
+}
+
 function isoWithOffset(value: Date | string | null): string | null {
   if (!value) return null;
   const date = value instanceof Date ? value : new Date(value);
@@ -199,6 +221,112 @@ export async function updateConfigItem(
           note: input.change_note ?? null,
           _actor_via: via,
         }),
+      ],
+    );
+    const updated = await client.query<ConfigItemRow>(
+      `SELECT key, category, value, value_type, validation, source_ref,
+              version, updated_by, created_at, updated_at
+         FROM config_items
+        WHERE key = $1`,
+      [key],
+    );
+    await client.query('COMMIT');
+    return toConfigView(updated.rows[0]!);
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export function toVersionView(row: ConfigVersionRow): ConfigVersionView {
+  return {
+    version: row.version,
+    value: row.value,
+    change_note: row.change_note,
+    changed_by: row.changed_by,
+    created_at: isoWithOffset(row.created_at),
+  };
+}
+
+export async function listConfigHistory(
+  db: Kysely<Database>,
+  key: string,
+): Promise<ConfigVersionView[]> {
+  const item = await db
+    .selectFrom('config_items')
+    .select('key')
+    .where('key', '=', key)
+    .executeTakeFirst();
+  if (!item) throw new AppError(404, `unknown config key ${key}`);
+  const rows = await db
+    .selectFrom('config_item_versions')
+    .select(['version', 'value', 'change_note', 'changed_by', 'created_at'])
+    .where('key', '=', key)
+    .orderBy('version', 'desc')
+    .execute();
+  return rows.map((row) => toVersionView(row as unknown as ConfigVersionRow));
+}
+
+export async function rollbackConfigItem(
+  pool: Pool,
+  key: string,
+  input: RollbackConfigInput,
+  via: 'staff_token' | 'declared',
+): Promise<ConfigItemView> {
+  if (!input.actor.roles.includes('platform_admin')) {
+    throw new AppError(403, 'requires platform_admin role');
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existing = await client.query<ConfigItemRow>(
+      `SELECT key, category, value, value_type, validation, source_ref,
+              version, updated_by, created_at, updated_at
+         FROM config_items
+        WHERE key = $1
+        FOR UPDATE`,
+      [key],
+    );
+    const item = existing.rows[0];
+    if (!item) throw new AppError(404, `unknown config key ${key}`);
+
+    const targetResult = await client.query<{ value: unknown }>(
+      `SELECT value
+         FROM config_item_versions
+        WHERE key = $1 AND version = $2`,
+      [key, input.target_version],
+    );
+    const target = targetResult.rows[0];
+    if (!target) throw new AppError(404, `${key} v${input.target_version}`);
+
+    const coerced = coerceConfigValue(target.value, item.value_type, item.validation);
+    const version = item.version + 1;
+    const note = input.change_note || `rollback to v${input.target_version}`;
+    await client.query(
+      `UPDATE config_items
+          SET value = $2::jsonb, version = $3, updated_by = $4, updated_at = now()
+        WHERE key = $1`,
+      [key, JSON.stringify(coerced), version, input.actor.id],
+    );
+    await client.query(
+      `INSERT INTO config_item_versions
+         (version_id, key, version, value, change_note, changed_by, created_at)
+       VALUES ($1, $2, $3, $4::jsonb, $5, $6, now())`,
+      [randomUUID(), key, version, JSON.stringify(coerced), note, input.actor.id],
+    );
+    await client.query(
+      `INSERT INTO audit_logs
+         (id, tenant_id, actor_id, actor_roles, action, entity_type, entity_id, detail, created_at)
+       VALUES ($1, '_platform', $2, $3::jsonb, 'config.rollback', 'config_item', $4, $5::jsonb, now())`,
+      [
+        randomUUID(),
+        input.actor.id,
+        JSON.stringify(input.actor.roles),
+        key,
+        JSON.stringify({ version, value: coerced, note, _actor_via: via }),
       ],
     );
     const updated = await client.query<ConfigItemRow>(

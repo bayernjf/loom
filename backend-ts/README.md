@@ -42,6 +42,8 @@ Container (no-traffic candidate, build from repo root):
 - `src/db/migrations.ts` + `migrations/baseline/`: Alembic 0072 baseline
   (`schema.sql` 79 tables + INSERT `seed.sql`), `ts_schema_migrations` runner;
   fresh-DB apply, existing-DB mark-only, and idempotency covered by tests.
+- Config center routes: GET list/item, GET `/:key/history`, PUT `/:key`,
+  POST `/:key/rollback` (new version + `config.rollback` audit + cache/invalidation).
 - `src/core/config_cache.ts` + `config_broadcast.ts`: process-local config snapshot
   cache with version-gated incremental reload and Redis pub/sub invalidation
   subscriber (key or `*`) plus TTL safety-net reload; PUT config updates the local
