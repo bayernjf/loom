@@ -1,0 +1,197 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import Fastify from 'fastify';
+import type { Pool } from 'pg';
+import { z } from 'zod';
+
+import { createDb } from './db.js';
+import { AppError } from './errors.js';
+import {
+  getConfigItem,
+  listConfigItems,
+  updateConfigItem,
+  type Actor,
+} from './core/config_center.js';
+import { createDefaultMetrics } from './core/metrics.js';
+import {
+  hasRole,
+  isStaffToken,
+  parseBearer,
+  parseRolesParam,
+  verifyStaffKey,
+} from './core/staff_auth.js';
+
+export interface BuildAppOptions {
+  pool: Pool;
+  staffAuthEnabled: boolean;
+  redis?: { ping(): Promise<string> } | null;
+}
+
+const actorSchema = z.object({
+  id: z.string().min(1),
+  roles: z.array(z.string()).default([]),
+});
+
+const configUpdateSchema = z.object({
+  value: z.unknown(),
+  change_note: z.string().max(255).nullable().optional(),
+  actor: actorSchema,
+});
+
+function parseInput<T>(schema: z.ZodType<T>, input: unknown): T {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const path = issue?.path.length ? `${issue.path.join('.')}: ` : '';
+    throw new AppError(422, `${path}${issue?.message ?? 'invalid request'}`);
+  }
+  return parsed.data;
+}
+
+async function staffActorFromRequest(
+  request: FastifyRequest,
+  pool: Pool,
+): Promise<{ actor: Actor; via: 'staff_token' } | null> {
+  const token = parseBearer(request.headers.authorization);
+  if (!isStaffToken(token)) return null;
+  const staff = await verifyStaffKey(pool, token);
+  if (!staff) throw new AppError(401, 'invalid or revoked staff access token');
+  return { actor: { id: staff.staffId, roles: staff.roles }, via: 'staff_token' };
+}
+
+async function resolveReadActor(
+  request: FastifyRequest,
+  pool: Pool,
+  staffAuthEnabled: boolean,
+): Promise<Actor> {
+  const query = request.query as Record<string, unknown>;
+  const declaredId = typeof query.actor_id === 'string' ? query.actor_id : '';
+  if (!declaredId) throw new AppError(422, 'actor_id is required');
+  const declaredRoles = parseRolesParam(query.roles);
+  const declared: Actor = { id: declaredId, roles: declaredRoles };
+
+  if (staffAuthEnabled) {
+    const verified = await staffActorFromRequest(request, pool);
+    if (!verified) {
+      throw new AppError(401, 'staff access token required for internal operations');
+    }
+    if (!hasRole(verified.actor, 'platform_admin')) {
+      throw new AppError(403, 'requires one of roles: platform_admin');
+    }
+    return verified.actor;
+  }
+
+  if (!hasRole(declared, 'platform_admin')) {
+    throw new AppError(403, 'requires one of roles: platform_admin');
+  }
+  return declared;
+}
+
+async function resolveWriteActor(
+  request: FastifyRequest,
+  pool: Pool,
+  staffAuthEnabled: boolean,
+  declared: Actor,
+): Promise<{ actor: Actor; via: 'staff_token' | 'declared' }> {
+  if (staffAuthEnabled) {
+    const verified = await staffActorFromRequest(request, pool);
+    if (!verified) {
+      throw new AppError(401, 'staff access token required for internal operations');
+    }
+    if (!hasRole(verified.actor, 'platform_admin')) {
+      throw new AppError(403, 'requires one of roles: platform_admin');
+    }
+    return verified;
+  }
+  if (!hasRole(declared, 'platform_admin')) {
+    throw new AppError(403, 'requires platform_admin role');
+  }
+  return { actor: declared, via: 'declared' };
+}
+
+export function buildApp(options: BuildAppOptions): FastifyInstance {
+  const app = Fastify({ logger: false });
+  const db = createDb(options.pool);
+  const { registry, httpRequests, httpLatency } = createDefaultMetrics();
+  const requestStartedAt = new WeakMap<FastifyRequest, bigint>();
+
+  app.addHook('onRequest', async (request) => {
+    requestStartedAt.set(request, process.hrtime.bigint());
+  });
+
+  app.addHook('onResponse', async (request, reply) => {
+    const started = requestStartedAt.get(request);
+    const seconds = started ? Number(process.hrtime.bigint() - started) / 1e9 : 0;
+    const routeTemplate = request.routeOptions?.url ?? 'unmatched';
+    const labels = { method: request.method, path: routeTemplate || 'unmatched' };
+    httpRequests.inc(1, { ...labels, status: String(reply.statusCode) });
+    httpLatency.observe(seconds, labels);
+  });
+
+  app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof AppError) {
+      return reply.code(error.statusCode).send({ detail: error.detail });
+    }
+    return reply.code(500).send({ detail: 'internal server error' });
+  });
+
+  app.setNotFoundHandler((_request, reply) => {
+    reply.code(404).send({ detail: 'Not Found' });
+  });
+
+  app.get('/healthz', async () => ({ status: 'ok' }));
+
+  app.get('/metrics', async (_request, reply) => {
+    reply.header('content-type', 'text/plain; version=0.0.4; charset=utf-8');
+    return registry.render();
+  });
+
+  app.get('/api/auth/me', async (request) => {
+    if (!options.staffAuthEnabled) {
+      throw new AppError(400, 'staff authentication is disabled');
+    }
+    const token = parseBearer(request.headers.authorization);
+    if (!token || !isStaffToken(token)) {
+      throw new AppError(401, 'staff access token required');
+    }
+    const staff = await verifyStaffKey(options.pool, token);
+    if (!staff) {
+      throw new AppError(401, 'invalid or revoked staff token');
+    }
+    return { staff_id: staff.staffId, staff_name: staff.staffName, roles: staff.roles };
+  });
+
+  app.get('/api/admin/config', async (request) => {
+    const actor = await resolveReadActor(request, options.pool, options.staffAuthEnabled);
+    void actor;
+    const query = request.query as Record<string, unknown>;
+    const category = typeof query.category === 'string' ? query.category : null;
+    return listConfigItems(db, category);
+  });
+
+  app.get('/api/admin/config/:key', async (request) => {
+    const actor = await resolveReadActor(request, options.pool, options.staffAuthEnabled);
+    void actor;
+    const { key } = request.params as { key: string };
+    return getConfigItem(db, key);
+  });
+
+  app.put('/api/admin/config/:key', async (request) => {
+    const body = parseInput(configUpdateSchema, request.body);
+    const { actor, via } = await resolveWriteActor(
+      request,
+      options.pool,
+      options.staffAuthEnabled,
+      body.actor,
+    );
+    const { key } = request.params as { key: string };
+    const input: {
+      value: unknown;
+      change_note?: string | null;
+      actor: Actor;
+    } = { value: body.value, actor };
+    if (body.change_note !== undefined) input.change_note = body.change_note;
+    return updateConfigItem(options.pool, key, input, via);
+  });
+
+  return app;
+}
