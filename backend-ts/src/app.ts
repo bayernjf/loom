@@ -4,6 +4,18 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 
 import { createDb } from './db.js';
+import {
+  issueAgentKey,
+  listAgentKeys,
+  revokeAgentKey,
+  toAgentKeyView,
+} from './core/api_keys.js';
+import {
+  issueClientKey,
+  listClientKeys,
+  revokeClientKey,
+  toClientKeyView,
+} from './core/client_auth.js';
 import { AppError } from './errors.js';
 import {
   getConfigItem,
@@ -30,6 +42,19 @@ const actorSchema = z.object({
   id: z.string().min(1),
   roles: z.array(z.string()).default([]),
 });
+
+const agentKeyIssueSchema = z.object({
+  name: z.string().min(1).max(128),
+  actor: actorSchema,
+});
+
+const clientKeyIssueSchema = z.object({
+  tenant_id: z.string().min(1).max(64),
+  client_name: z.string().min(1).max(128),
+  actor: actorSchema,
+});
+
+const revokeSchema = z.object({ actor: actorSchema });
 
 const configUpdateSchema = z.object({
   value: z.unknown(),
@@ -104,6 +129,49 @@ async function resolveWriteActor(
   }
   if (!hasRole(declared, 'platform_admin')) {
     throw new AppError(403, 'requires platform_admin role');
+  }
+  return { actor: declared, via: 'declared' };
+}
+
+async function resolveClientActor(
+  request: FastifyRequest,
+  pool: Pool,
+  staffAuthEnabled: boolean,
+): Promise<Actor> {
+  const query = request.query as Record<string, unknown>;
+  const declaredId = typeof query.actor_id === 'string' ? query.actor_id : '';
+  if (!declaredId) throw new AppError(422, 'actor_id is required');
+  const declared: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
+  if (staffAuthEnabled) {
+    const verified = await staffActorFromRequest(request, pool);
+    if (!verified) throw new AppError(401, 'staff access token required for internal operations');
+    if (!hasRole(verified.actor, 'platform_admin') && !hasRole(verified.actor, 'operations')) {
+      throw new AppError(403, 'requires one of roles: platform_admin, operations');
+    }
+    return verified.actor;
+  }
+  if (!hasRole(declared, 'platform_admin') && !hasRole(declared, 'operations')) {
+    throw new AppError(403, 'requires one of roles: platform_admin, operations');
+  }
+  return declared;
+}
+
+async function resolveClientWriteActor(
+  request: FastifyRequest,
+  pool: Pool,
+  staffAuthEnabled: boolean,
+  declared: Actor,
+): Promise<{ actor: Actor; via: 'staff_token' | 'declared' }> {
+  if (staffAuthEnabled) {
+    const verified = await staffActorFromRequest(request, pool);
+    if (!verified) throw new AppError(401, 'staff access token required for internal operations');
+    if (!hasRole(verified.actor, 'platform_admin') && !hasRole(verified.actor, 'operations')) {
+      throw new AppError(403, 'requires one of roles: platform_admin, operations');
+    }
+    return verified;
+  }
+  if (!hasRole(declared, 'platform_admin') && !hasRole(declared, 'operations')) {
+    throw new AppError(403, 'requires one of roles: platform_admin, operations');
   }
   return { actor: declared, via: 'declared' };
 }
@@ -202,6 +270,87 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     } = { value: body.value, actor };
     if (body.change_note !== undefined) input.change_note = body.change_note;
     return updateConfigItem(options.pool, key, input, via);
+  });
+
+  app.get('/api/admin/agent-keys', async (request) => {
+    if (options.staffAuthEnabled) {
+      const verified = await staffActorFromRequest(request, options.pool);
+      if (!verified) throw new AppError(401, 'staff access token required for internal operations');
+      if (!hasRole(verified.actor, 'platform_admin')) {
+        throw new AppError(403, 'requires one of roles: platform_admin');
+      }
+    }
+    const query = request.query as Record<string, unknown>;
+    const includeRevoked = query.include_revoked === 'true' || query.include_revoked === '1';
+    const rows = await listAgentKeys(options.pool, includeRevoked);
+    return rows.map((row) => toAgentKeyView(row));
+  });
+
+  app.post('/api/admin/agent-keys', async (request, reply) => {
+    const body = parseInput(agentKeyIssueSchema, request.body);
+    const { actor, via } = await resolveWriteActor(
+      request,
+      options.pool,
+      options.staffAuthEnabled,
+      body.actor,
+    );
+    const { row, secret } = await issueAgentKey(options.pool, body.name, actor, via);
+    return reply.code(201).send({ ...toAgentKeyView(row), secret });
+  });
+
+  app.post('/api/admin/agent-keys/:key_id/revoke', async (request) => {
+    const body = parseInput(revokeSchema, request.body);
+    const { actor, via } = await resolveWriteActor(
+      request,
+      options.pool,
+      options.staffAuthEnabled,
+      body.actor,
+    );
+    const { key_id } = request.params as { key_id: string };
+    const row = await revokeAgentKey(options.pool, key_id, actor, via);
+    return toAgentKeyView(row);
+  });
+
+  app.get('/api/admin/client-keys', async (request) => {
+    await resolveClientActor(request, options.pool, options.staffAuthEnabled);
+    const query = request.query as Record<string, unknown>;
+    const tenantId = typeof query.tenant_id === 'string' ? query.tenant_id : null;
+    const includeRevoked = query.include_revoked === 'true' || query.include_revoked === '1';
+    const rows = await listClientKeys(options.pool, {
+      tenantId,
+      includeRevoked,
+    });
+    return rows.map((row) => toClientKeyView(row));
+  });
+
+  app.post('/api/admin/client-keys', async (request, reply) => {
+    const body = parseInput(clientKeyIssueSchema, request.body);
+    const { actor, via } = await resolveClientWriteActor(
+      request,
+      options.pool,
+      options.staffAuthEnabled,
+      body.actor,
+    );
+    const { row, secret } = await issueClientKey(
+      options.pool,
+      { tenantId: body.tenant_id, clientName: body.client_name },
+      actor,
+      via,
+    );
+    return reply.code(201).send({ ...toClientKeyView(row), secret });
+  });
+
+  app.post('/api/admin/client-keys/:token_id/revoke', async (request) => {
+    const body = parseInput(revokeSchema, request.body);
+    const { actor, via } = await resolveClientWriteActor(
+      request,
+      options.pool,
+      options.staffAuthEnabled,
+      body.actor,
+    );
+    const { token_id } = request.params as { token_id: string };
+    const row = await revokeClientKey(options.pool, token_id, actor, via);
+    return toClientKeyView(row);
   });
 
   return app;
