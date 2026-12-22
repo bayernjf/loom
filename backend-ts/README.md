@@ -13,7 +13,12 @@ npm start  # tsx src/server.ts, PORT defaults to 8000
 
 Environment: `LOOM_DATABASE_DSN` (default `postgresql+asyncpg://loom:loom@localhost:8701/loom`),
 `LOOM_REDIS_DSN` (default `redis://localhost:8702/0`), `LOOM_STAFF_AUTH_ENABLED`,
-`PORT`.
+`LOOM_HOST` (default `127.0.0.1`), `PORT`, optional `LOOM_S3_ENDPOINT_URL` /
+`LOOM_S3_BUCKET` / `LOOM_AWS_ACCESS_KEY_ID` / `LOOM_AWS_SECRET_ACCESS_KEY`.
+
+Gate: `./scripts/verify.sh` (typecheck + tests + baseline asset sanity).
+Container (no-traffic candidate, build from repo root):
+`docker build -f backend-ts/Dockerfile -t loom-backend-ts:local .`
 
 ## Implemented
 
@@ -31,6 +36,10 @@ Environment: `LOOM_DATABASE_DSN` (default `postgresql+asyncpg://loom:loom@localh
 - `src/core/effects/excel_io.ts`: ExcelJS active-sheet read normalization matching
   Python openpyxl (`effects/excel_io.py`).
 - `src/db/migrations.ts` + `migrations/baseline/`: Alembic 0072 baseline
-  (`schema.sql` 79 tables + INSERT `seed.sql`), `ts_schema_migrations` runner.
+  (`schema.sql` 79 tables + INSERT `seed.sql`), `ts_schema_migrations` runner;
+  fresh-DB apply, existing-DB mark-only, and idempotency covered by tests.
+- `src/core/object_storage.ts`: S3 wrapper matching Python `_s3_client()`
+  (503 when `LOOM_S3_ENDPOINT_URL` is empty, 502 on upstream failure, streamed
+  GET body); `src/core/pgvector.ts`: parameter-safe vector literal helpers.
 
 Tests use real local PG16/Redis and temporary databases cleaned after each run.
