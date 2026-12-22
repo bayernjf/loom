@@ -28,6 +28,12 @@ import {
 } from './core/config_center.js';
 import { publishInvalidationBestEffort, type ConfigPublisher } from './core/config_broadcast.js';
 import {
+  archiveContentLanguage,
+  listContentLanguages,
+  upsertContentLanguage,
+} from './core/content_languages.js';
+import { goalMixSummary, parseDateParam } from './core/goal_mix.js';
+import {
   archivePoolOption,
   listFitWeights,
   listPcpTemplates,
@@ -128,6 +134,15 @@ const tenantProvisionSchema = z.object({
   plan: z.string().default('trial'),
   actor: actorSchema,
 });
+
+const contentLanguageSchema = z.object({
+  code: z.string().min(2).max(16),
+  name: z.string().min(1).max(64),
+  markets: z.array(z.string()).default([]),
+  actor: actorSchema,
+});
+
+const contentLanguageArchiveSchema = z.object({ actor: actorSchema });
 
 const fitWeightSchema = z.object({
   goal: z.string(),
@@ -596,6 +611,61 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     }
     return { actor, via: 'staff_token' };
   }
+
+  async function resolveDictViewActor(request: FastifyRequest): Promise<Actor> {
+    const query = request.query as Record<string, unknown>;
+    const declaredId = typeof query.actor_id === 'string' ? query.actor_id : '';
+    if (!declaredId) throw new AppError(422, 'actor_id is required');
+    let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
+    if (options.staffAuthEnabled) {
+      const verified = await staffActorFromRequest(request, options.pool);
+      if (!verified) throw new AppError(401, 'staff access token required for internal operations');
+      actor = verified.actor;
+    }
+    if (!actor.roles.includes('dictionary_admin')) {
+      throw new AppError(403, 'requires one of roles: dictionary_admin');
+    }
+    return actor;
+  }
+
+  app.get('/api/admin/content-languages', async (request) => {
+    await resolveDictViewActor(request);
+    const query = request.query as Record<string, unknown>;
+    const includeArchived = query.include_archived === 'true' || query.include_archived === '1';
+    return listContentLanguages(options.pool, includeArchived);
+  });
+
+  app.put('/api/admin/content-languages', async (request) => {
+    const body = parseInput(contentLanguageSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['dictionary_admin']);
+    return upsertContentLanguage(
+      options.pool,
+      { code: body.code, name: body.name, markets: body.markets, actor },
+      via,
+    );
+  });
+
+  app.post('/api/admin/content-languages/:code/archive', async (request) => {
+    parseInput(contentLanguageArchiveSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['dictionary_admin']);
+    const { code } = request.params as { code: string };
+    await archiveContentLanguage(options.pool, code, actor, via);
+    return { code, status: 'archived' };
+  });
+
+  app.get('/api/admin/content-goal-mix', async (request) => {
+    await resolveContentGoalsReadActor(request);
+    const query = request.query as Record<string, unknown>;
+    const tenantId = typeof query.tenant_id === 'string' ? query.tenant_id.trim() : '';
+    if (!tenantId) throw new AppError(422, 'tenant_id is required');
+    const productSpaceId = typeof query.product_space_id === 'string' && query.product_space_id ? query.product_space_id : null;
+    return goalMixSummary(options.pool, {
+      tenant_id: tenantId,
+      product_space_id: productSpaceId,
+      date_from: parseDateParam(query.date_from, 'date_from'),
+      date_to: parseDateParam(query.date_to, 'date_to'),
+    });
+  });
 
   app.get('/api/admin/fit-weights', async (request) => {
     await resolveOpsAdminViewActor(request);

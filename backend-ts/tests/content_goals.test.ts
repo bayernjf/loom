@@ -8,7 +8,7 @@ import { loadConfig } from '../src/config.js';
 
 describe('content-goals dictionary routes', () => {
   const pool = new Pool({ connectionString: loadConfig().databaseDsn });
-  const code = 'ENGAGEMENT';
+  const code = 'EDUCATION';
   const suffix = `${Date.now()}-${randomBytes(3).toString('hex')}`;
   let original: Record<string, unknown> | undefined;
   let app: ReturnType<typeof buildApp>;
