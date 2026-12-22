@@ -43,6 +43,17 @@ import {
   updatePublishSlot,
 } from './core/publish_slots.js';
 import {
+  archivePlatformEvent,
+  createPlatformEvent,
+  listPlatformEvents,
+  updatePlatformEvent,
+} from './core/platform_events.js';
+import {
+  createPcp,
+  listPcps,
+  updatePcp,
+} from './core/pcp.js';
+import {
   archivePlatformRule,
   createPlatformRule,
   listPlatformRules,
@@ -215,6 +226,30 @@ const slotApproveSchema = z.object({
   safe: z.number().min(0).max(100),
   conv: z.number().min(0).max(100),
   load: z.number().min(0).max(100),
+  actor: actorSchema,
+});
+
+const eventItemSchema = z.object({
+  platform: z.string(),
+  slot_id: z.string().nullable().optional().default(null),
+  event_type: z.string(),
+  severity: z.string(),
+  effective_start: z.string().refine((value) => !Number.isNaN(Date.parse(value)), 'invalid datetime'),
+  effective_end: z.string().refine((value) => !Number.isNaN(Date.parse(value)), 'invalid datetime').nullable().optional().default(null),
+  note: z.string().max(512).nullable().optional().default(null),
+});
+
+const eventUpsertSchema = z.object({ item: eventItemSchema, actor: actorSchema });
+
+const pcpCreateSchema = z.object({
+  platform: z.string(),
+  template_code: z.string().nullable().optional().default(null),
+  weights: z.record(z.string(), z.unknown()).nullable().optional().default(null),
+  actor: actorSchema,
+});
+
+const pcpUpdateSchema = z.object({
+  weights: z.record(z.string(), z.unknown()),
   actor: actorSchema,
 });
 
@@ -739,6 +774,93 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       date_from: parseDateParam(query.date_from, 'date_from'),
       date_to: parseDateParam(query.date_to, 'date_to'),
     });
+  });
+
+  app.get('/api/admin/platform-dynamic-events', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const query = request.query as Record<string, unknown>;
+    const platform = query.platform === undefined ? null : String(query.platform);
+    const status = query.status === undefined ? 'active' : (typeof query.status === 'string' && query.status ? query.status : null);
+    return listPlatformEvents(options.pool, { platform, status });
+  });
+
+  app.post('/api/admin/platform-dynamic-events', async (request, reply) => {
+    const body = parseInput(eventUpsertSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const event = await createPlatformEvent(
+      options.pool,
+      {
+        platform: body.item.platform,
+        slot_id: body.item.slot_id ?? null,
+        event_type: body.item.event_type,
+        severity: body.item.severity,
+        effective_start: body.item.effective_start,
+        effective_end: body.item.effective_end ?? null,
+        note: body.item.note ?? null,
+      },
+      actor,
+      via,
+    );
+    return reply.status(201).send(event);
+  });
+
+  app.put('/api/admin/platform-dynamic-events/:event_id', async (request) => {
+    const body = parseInput(eventUpsertSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { event_id: eventId } = request.params as { event_id: string };
+    return updatePlatformEvent(
+      options.pool,
+      eventId,
+      {
+        platform: body.item.platform,
+        slot_id: body.item.slot_id ?? null,
+        event_type: body.item.event_type,
+        severity: body.item.severity,
+        effective_start: body.item.effective_start,
+        effective_end: body.item.effective_end ?? null,
+        note: body.item.note ?? null,
+      },
+      actor,
+      via,
+    );
+  });
+
+  app.delete('/api/admin/platform-dynamic-events/:event_id', async (request, reply) => {
+    parseInput(actorOnlySchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { event_id: eventId } = request.params as { event_id: string };
+    await archivePlatformEvent(options.pool, eventId, actor, via);
+    return reply.status(204).send();
+  });
+
+  app.get('/api/product-spaces/:product_space_id/pcp', async (request) => {
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    return listPcps(options.pool, productSpaceId);
+  });
+
+  app.post('/api/product-spaces/:product_space_id/pcp', async (request, reply) => {
+    const body = parseInput(pcpCreateSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    const pcp = await createPcp(
+      options.pool,
+      productSpaceId,
+      {
+        platform: body.platform,
+        template_code: body.template_code ?? null,
+        weights: body.weights === undefined ? null : body.weights,
+      },
+      actor,
+      via,
+    );
+    return reply.status(201).send(pcp);
+  });
+
+  app.put('/api/pcp/:pcp_id', async (request) => {
+    const body = parseInput(pcpUpdateSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { pcp_id: pcpId } = request.params as { pcp_id: string };
+    return updatePcp(options.pool, pcpId, body.weights, actor, via);
   });
 
   app.get('/api/admin/publish-slots', async (request) => {

@@ -228,7 +228,7 @@ export interface PlatformEventView {
 
 function iso(value: unknown): string | null {
   if (value === null || value === undefined) return null;
-  return new Date(value as string | Date).toISOString().replace('Z', '+00:00');
+  return new Date(value as string | Date).toISOString().replace(/\.000Z$/, '+00:00').replace(/Z$/, '+00:00');
 }
 
 export async function matchPlatformRules(
