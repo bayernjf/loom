@@ -238,6 +238,7 @@ import { archivePwc, gatePwc, markPwcHot } from './core/pwc_actions.js';
 import { consumePwc } from './core/pwc_consume.js';
 import { runPwcFunnel } from './core/pwc_funnel.js';
 import { submitFieldPool } from './core/field_pool_submit.js';
+import { submitAtomBatch } from './core/atom_batch_submit.js';
 import { evaluatePwsReadiness, freezePws } from './core/pws_actions.js';
 import { decideFieldPoolGate, getCurrentFieldPool, getPwsReadiness, listPlatformAdapterCandidates, promoteG2Candidate, restoreFieldPoolDimension } from './core/product_read.js';
 import { listReviewWorkbenchCandidates } from './core/workbench_read.js';
@@ -2890,6 +2891,43 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     target_atom_min: z.number().int().nullable().optional(),
     target_atom_max: z.number().int().nullable().optional(),
     actor: actorSchema,
+  });
+
+  const atomBatchItemSchema = z.object({
+    content: z.string().min(1),
+    dimension_id: z.string(),
+    ai_risk: z.enum(['critical', 'high', 'medium', 'low']).default('low'),
+    affinity: z.number().min(0).max(1).nullable().optional(),
+    evidence: z.string().nullable().optional(),
+    fact_type: z
+      .enum(['capacity', 'ingredient', 'concentration', 'wart_type', 'brand'])
+      .nullable()
+      .optional(),
+    cluster_id: z.string().nullable().optional(),
+  });
+
+  const atomBatchSubmitSchema = z.object({
+    items: z.array(atomBatchItemSchema).min(1),
+    source: z.enum(['ai', 'manual']).default('ai'),
+    batch_size: z.number().int().min(1).nullable().optional(),
+    actor: actorSchema,
+  });
+
+  app.post('/api/product-spaces/:product_space_id/atom-batches', async (request) => {
+    const body = parseInput(atomBatchSubmitSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    return submitAtomBatch(
+      options.pool,
+      productSpaceId,
+      {
+        items: body.items,
+        source: body.source,
+        batch_size: body.batch_size,
+      },
+      actor,
+      via,
+    );
   });
 
   app.post('/api/product-spaces/:product_space_id/field-pools', async (request) => {
