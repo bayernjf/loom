@@ -174,6 +174,7 @@ import {
   resolveCluster, resumeAtom, reviveCandidate, supplementEvidence, suspendAtom, unfreezeAtom,
 } from './core/atom_actions.js';
 import { approveAdapterCandidate, rejectAdapterCandidate } from './core/adapter_actions.js';
+import { decideLawReview } from './core/law_actions.js';
 import { decideFieldPoolGate, getCurrentFieldPool, getPwsReadiness, listPlatformAdapterCandidates, promoteG2Candidate, restoreFieldPoolDimension } from './core/product_read.js';
 import { listReviewWorkbenchCandidates } from './core/workbench_read.js';
 import { getCustomerEffectAnalytics } from './core/effects_analytics.js';
@@ -2500,6 +2501,17 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   app.get('/api/pws/:pws_id/ccr/gate', async (request) => {
     const { pws_id: pwsId } = request.params as { pws_id: string };
     return getCcrGate(options.pool, pwsId, request.query as Record<string, unknown>);
+  });
+
+  app.post('/api/law-reviews/:law_review_id/decision', async (request) => {
+    const body = parseInput(z.object({
+      approved: z.boolean(), conclusion: z.string().nullable().optional(), actor: actorSchema,
+    }), request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { law_review_id: lawReviewId } = request.params as { law_review_id: string };
+    return decideLawReview(options.pool, lawReviewId, {
+      approved: body.approved, conclusion: body.conclusion, actor,
+    }, via);
   });
 
   app.get('/api/pws/:pws_id/law-reviews', async (request) => {
