@@ -169,7 +169,8 @@ import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates
 import { patchIntakeProfile, setIntakeTargetLanguages } from './core/intake_write.js';
 import { revokeFcw, revokePws } from './core/revoke_actions.js';
 import {
-  archiveAtom, deprecateAtom, freezeAtom, overrideRisk, rejectAtom, rejectCandidate,
+  approveBatch, approveCandidate, archiveAtom, deprecateAtom, freezeAtom, overrideRisk, rejectAtom,
+  rejectCandidate, restoreAtom,
   resolveCluster, resumeAtom, reviveCandidate, supplementEvidence, suspendAtom, unfreezeAtom,
 } from './core/atom_actions.js';
 import { approveAdapterCandidate, rejectAdapterCandidate } from './core/adapter_actions.js';
@@ -2569,6 +2570,28 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
     const { atom_id: atomId } = request.params as { atom_id: string };
     return rejectAtom(options.pool, atomId, body.reason, { ...actor, via });
+  });
+
+  app.post('/api/atoms/:atom_id/restore', async (request) => {
+    const body = parseInput(z.object({ actor: actorSchema }), request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { atom_id: atomId } = request.params as { atom_id: string };
+    return restoreAtom(options.pool, atomId, { ...actor, via });
+  });
+
+  app.post('/api/atom-candidates/batch-approve', async (request) => {
+    const body = parseInput(z.object({
+      candidate_ids: z.array(z.string()).min(1), actor: actorSchema,
+    }), request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return approveBatch(options.pool, body.candidate_ids, { ...actor, via });
+  });
+
+  app.post('/api/atom-candidates/:candidate_id/approve', async (request) => {
+    const body = parseInput(z.object({ actor: actorSchema }), request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { candidate_id: candidateId } = request.params as { candidate_id: string };
+    return approveCandidate(options.pool, candidateId, { ...actor, via });
   });
 
   app.post('/api/atom-candidates/:candidate_id/reject', async (request) => {

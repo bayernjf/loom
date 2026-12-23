@@ -24,16 +24,16 @@ describe('atom lifecycle and candidate review actions', () => {
   let app: ReturnType<typeof buildApp>;
 
   const candidate = async (
-    id: string, status: string, extra: { cluster?: string; affinity?: number; reason?: string } = {},
+    id: string, status: string, extra: { cluster?: string; affinity?: number; reason?: string; evidence?: string; risk?: string } = {},
   ) => {
     await pool.query(
       `INSERT INTO atom_candidates
          (candidate_id, tenant_id, batch_id, product_space_id, pool_id, content, normalized,
           risk_level, risk_source, matched_words, affinity, low_affinity, aliases, status,
-          reject_reason, cluster_id)
-       VALUES ($1, $2, $3, $4, $5, $6::text, $6::varchar, 'low', 'ai', '[]'::jsonb, $7, FALSE, '[]'::jsonb, $8, $9, $10)`,
+          reject_reason, cluster_id, evidence)
+       VALUES ($1, $2, $3, $4, $5, $6::text, $6::varchar, $12, 'ai', '[]'::jsonb, $7, FALSE, '[]'::jsonb, $8, $9, $10, $11)`,
       [id, tenantId, batchId, psId, poolId, `atom content ${id}`, extra.affinity ?? null, status,
-        extra.reason ?? null, extra.cluster ?? null],
+        extra.reason ?? null, extra.cluster ?? null, extra.evidence ?? null, extra.risk ?? 'low'],
     );
   };
 
@@ -93,7 +93,7 @@ describe('atom lifecycle and candidate review actions', () => {
     await pool.query('DELETE FROM product_atom_instances WHERE product_space_id = $1', [psId]);
     await pool.query('DELETE FROM atom_conflicts WHERE candidate_id = ANY($1)', [[c1, c2, c3, c4]]);
     await pool.query('DELETE FROM atom_candidates WHERE product_space_id = $1', [psId]);
-    await pool.query('DELETE FROM atom_batches WHERE batch_id = $1', [batchId]);
+    await pool.query('DELETE FROM atom_batches WHERE product_space_id = $1', [psId]);
     await pool.query('DELETE FROM field_pools WHERE pool_id = $1', [poolId]);
     await pool.query('DELETE FROM product_spaces WHERE product_space_id = $1', [psId]);
     await pool.query('DELETE FROM product_intake_applications WHERE intake_id = $1', [intakeId]);
@@ -173,5 +173,68 @@ describe('atom lifecycle and candidate review actions', () => {
     const missing = await post(`/api/atoms/${randomUUID()}/freeze`, { actor: ops });
     expect(missing.statusCode).toBe(404);
     expect(missing.json()).toEqual({ detail: 'atom not found' });
+  });
+
+  it('approves candidates, batch-approves with guards, and restores deprecated atoms', async () => {
+    const ops = { id: 'ops', roles: ['operations'] };
+    const reviewer = { id: 'rev', roles: ['product_reviewer'] };
+    const cApprove = randomUUID();
+    const cBatch1 = randomUUID();
+    const cBatch2 = randomUUID();
+    const cHigh = randomUUID();
+    const cRestore = randomUUID();
+    const atomRestore = randomUUID();
+    await candidate(cApprove, 'pending_review', { evidence: 'lab report' });
+    await candidate(cBatch1, 'pending_review', { evidence: 'lab report' });
+    await candidate(cBatch2, 'pending_review', { evidence: 'lab report' });
+    await candidate(cHigh, 'pending_review', { evidence: 'lab report', risk: 'high' });
+    await candidate(cRestore, 'approved');
+    await atom(atomRestore, cRestore, 'deprecated');
+
+    expect((await post(`/api/atom-candidates/${cApprove}/approve`, { actor: ops })).statusCode).toBe(403);
+    const approved = await post(`/api/atom-candidates/${cApprove}/approve`, { actor: reviewer });
+    expect(approved.statusCode).toBe(200);
+    const approvedBody = approved.json() as { atom_id: string; candidate_id: string; status: string };
+    expect(approvedBody).toMatchObject({ candidate_id: cApprove, status: 'approved' });
+    const candRow = await pool.query<{ status: string; approved_atom_id: string }>(
+      'SELECT status, approved_atom_id FROM atom_candidates WHERE candidate_id = $1', [cApprove],
+    );
+    expect(candRow.rows[0]).toEqual({ status: 'approved', approved_atom_id: approvedBody.atom_id });
+    const auditApprove = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_logs WHERE entity_id = $1`, [cApprove],
+    );
+    expect(auditApprove.rows.some((r) => r.action === 'atom.approve')).toBe(true);
+
+    const again = await post(`/api/atom-candidates/${cApprove}/approve`, { actor: reviewer });
+    expect(again.statusCode).toBe(409);
+    expect(again.json()).toEqual({ detail: ['gate_not_approvable', 'approved_id_present'] });
+
+    const batch = await post('/api/atom-candidates/batch-approve', {
+      candidate_ids: [cBatch1, cBatch2], actor: reviewer,
+    });
+    expect(batch.statusCode).toBe(200);
+    expect((batch.json() as unknown[]).length).toBe(2);
+    const batchHigh = await post('/api/atom-candidates/batch-approve', {
+      candidate_ids: [cHigh], actor: reviewer,
+    });
+    expect(batchHigh.statusCode).toBe(409);
+    expect(batchHigh.json()).toEqual({ detail: ['bulk_high_critical_forbidden'] });
+    const highAtoms = await pool.query(
+      `SELECT 1 FROM product_atom_instances WHERE candidate_id = $1`, [cHigh],
+    );
+    expect(highAtoms.rows).toHaveLength(0);
+
+    expect((await post(`/api/atoms/${atomRestore}/restore`, { actor: reviewer })).statusCode).toBe(403);
+    const restored = await post(`/api/atoms/${atomRestore}/restore`, { actor: ops });
+    expect(restored.statusCode).toBe(200);
+    const restoredBody = restored.json() as { status: string; candidate_id: string; batch_id: string };
+    expect(restoredBody.status).toBe('pending_evidence');
+    expect(restoredBody.candidate_id).not.toBe(cRestore);
+    const auditRestore = await pool.query<{ action: string; detail: Record<string, unknown> }>(
+      `SELECT action, detail FROM audit_logs WHERE entity_id = $1 AND action = 'atom.restore'`, [atomRestore],
+    );
+    expect(auditRestore.rows[0]?.detail).toMatchObject({ candidate_id: restoredBody.candidate_id, reenters_review: true });
+
+    // Approved candidates created above add their own atom rows; remove them with the product space cleanup.
   });
 });

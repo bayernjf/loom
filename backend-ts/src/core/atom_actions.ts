@@ -429,3 +429,191 @@ export async function resolveCluster(
     return { cluster_id: clusterId, merged };
   });
 }
+
+const BLOCKED_CONFLICTS = new Set(['disabled_expression', 'evidence_required']);
+const GUARD_STATUS_REJECTED = 'status_rejected';
+const GUARD_NOT_APPROVABLE = 'gate_not_approvable';
+
+async function approveOne(client: PoolClient, candidateId: string, actor: Actor, bulk: boolean) {
+  const cand = await getCandidate(client, candidateId);
+  if (!actor.roles.includes('product_reviewer')) {
+    throw new AppError(403, 'atom Gate requires product_reviewer role');
+  }
+  const poolRes = await client.query<{ pool_id: string; product_space_id: string; gate: string }>(
+    `SELECT pool_id, product_space_id, gate FROM field_pools WHERE pool_id = $1`,
+    [cand.pool_id],
+  );
+  const pool = poolRes.rows[0]!;
+  const open = await client.query<{ type: string }>(
+    `SELECT type FROM atom_conflicts WHERE candidate_id = $1 AND resolved_at IS NULL`, [candidateId],
+  );
+  const openTypes = open.rows.map((r) => r.type);
+  const violations: string[] = [];
+  if (cand.product_space_id !== pool.product_space_id) violations.push('wrong_product_space');
+  if (cand.pool_id !== pool.pool_id) violations.push('wrong_field_pool');
+  if (pool.gate !== 'approved') violations.push('pool_not_approved');
+  if (cand.status === 'rejected') violations.push(GUARD_STATUS_REJECTED);
+  else if (!['pending_review', 'pending_evidence'].includes(cand.status)) violations.push(GUARD_NOT_APPROVABLE);
+  if (openTypes.some((t) => BLOCKED_CONFLICTS.has(t))) violations.push('blocked_conflict');
+  if (cand.approved_atom_id !== null) violations.push('approved_id_present');
+  if (!(cand.evidence ?? '').trim()) violations.push('evidence_missing');
+  if (bulk && ['high', 'critical'].includes(cand.risk_level)) violations.push('bulk_high_critical_forbidden');
+  if (violations.length > 0) throw new AppError(409, violations);
+
+  const merged = await client.query<{ content: string }>(
+    `SELECT content FROM atom_candidates WHERE alias_of = $1 AND status = 'merged'`, [candidateId],
+  );
+  const aliases = [...(Array.isArray(cand.aliases) ? cand.aliases as string[] : []), ...merged.rows.map((r) => r.content)];
+  const atomId = randomUUID();
+  const atomRes = await client.query<AtomRow>(
+    `INSERT INTO product_atom_instances
+       (atom_id, tenant_id, product_space_id, pool_id, candidate_id, dimension_id, fid,
+        content, normalized, fact_type, aliases, risk_level, risk_source, affinity, evidence,
+        status, reference_count, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15,
+             'approved', 1, $16)
+     RETURNING ${ATOM_COLS}`,
+    [atomId, cand.tenant_id, cand.product_space_id, cand.pool_id, candidateId,
+      cand.dimension_id, cand.fid, cand.content, cand.normalized, cand.fact_type,
+      JSON.stringify(aliases), cand.risk_level, cand.risk_source, cand.affinity,
+      cand.evidence, actor.id],
+  );
+  await client.query(
+    `UPDATE product_atom_instances
+        SET embedding = (SELECT embedding FROM atom_candidates WHERE candidate_id = $2)
+      WHERE atom_id = $1`,
+    [atomId, candidateId],
+  );
+  await client.query(
+    `UPDATE atom_candidates SET status = 'approved', decided_by = $2, decided_at = now(), approved_atom_id = $3
+      WHERE candidate_id = $1`,
+    [candidateId, actor.id, atomId],
+  );
+  await client.query(
+    `UPDATE atom_conflicts SET resolved_at = now() WHERE candidate_id = $1 AND resolved_at IS NULL`,
+    [candidateId],
+  );
+  await appendAudit(client, {
+    tenantId: cand.tenant_id, actorId: actor.id, actorRoles: actor.roles, via: actor.via ?? 'declared',
+    action: 'atom.approve', entityType: 'atom_candidate', entityId: candidateId,
+    detail: { atom_id: atomId, risk_level: cand.risk_level, risk_source: cand.risk_source, bulk, aliases: aliases.length },
+  });
+  return atomRes.rows[0]!;
+}
+
+export async function approveCandidate(pool: Pool, candidateId: string, actor: Actor) {
+  const row = await inTx(pool, (c) => approveOne(c, candidateId, actor, false));
+  return atomView(row);
+}
+
+export async function approveBatch(pool: Pool, candidateIds: string[], actor: Actor) {
+  return inTx(pool, async (c) => {
+    if (!actor.roles.includes('product_reviewer')) {
+      throw new AppError(403, 'atom Gate requires product_reviewer role');
+    }
+    const atoms: AtomRow[] = [];
+    for (const id of candidateIds) {
+      atoms.push(await approveOne(c, id, actor, true));
+    }
+    await appendAudit(c, {
+      tenantId: atoms[0]?.tenant_id ?? '_platform', actorId: actor.id, actorRoles: actor.roles,
+      via: actor.via ?? 'declared', action: 'atom.batch_approve', entityType: 'atom_batch_gate',
+      entityId: candidateIds.join(',').slice(0, 36), detail: { count: candidateIds.length },
+    });
+    return atoms.map(atomView);
+  });
+}
+
+export async function restoreAtom(pool: Pool, atomId: string, actor: Actor) {
+  return inTx(pool, async (c) => {
+    const atom = await getAtom(c, atomId);
+    if (!actor.roles.includes('operations')) throw new AppError(403, 'this action requires operations role');
+    if (atom.status !== 'deprecated') {
+      throw new AppError(409, `only deprecated atoms can be restored (atom is ${atom.status})`);
+    }
+    if (atom.fact_type !== null) {
+      const other = await c.query(
+        `SELECT 1 FROM atom_candidates
+          WHERE normalized = $1 AND fact_type IS NOT NULL
+            AND status IN ('pending_review','pending_evidence','approved') AND candidate_id <> $2
+          UNION ALL
+         SELECT 1 FROM product_atom_instances
+          WHERE normalized = $1 AND fact_type IS NOT NULL AND status <> 'archived' AND atom_id <> $3
+          LIMIT 1`,
+        [atom.normalized, atom.candidate_id, atom.atom_id],
+      );
+      if (other.rows.length > 0) {
+        throw new AppError(409, `product-fact atom value already exists elsewhere: ${atom.content}`);
+      }
+    }
+    const batchId = randomUUID();
+    await c.query(
+      `INSERT INTO atom_batches
+         (batch_id, tenant_id, product_space_id, pool_id, batch_size, source, sensitive_snapshot, submitted_by)
+       VALUES ($1, $2, $3, $4, 1, 'manual', false, $5)`,
+      [batchId, atom.tenant_id, atom.product_space_id, atom.pool_id, actor.id],
+    );
+    const hasEvidence = Boolean((atom.evidence ?? '').trim());
+    const days = await evidenceTimeoutDays(c);
+    let dueAt: Date | null = null;
+    if (!hasEvidence) {
+      const due = await c.query<{ due: Date }>(`SELECT now() + ($1 || ' days')::interval AS due`, [days]);
+      dueAt = due.rows[0]!.due;
+    }
+    const knobRes = await c.query<{ value: unknown }>(
+      `SELECT value FROM config_items WHERE key = 'atom.low_affinity_line'`,
+    );
+    const line = knobRes.rows[0] && Number.isFinite(Number(knobRes.rows[0].value)) ? Number(knobRes.rows[0].value) : 0.5;
+    const candidateId = randomUUID();
+    const status = hasEvidence ? 'pending_review' : 'pending_evidence';
+    await c.query(
+      `INSERT INTO atom_candidates
+         (candidate_id, tenant_id, batch_id, product_space_id, pool_id, dimension_id, fid,
+          content, normalized, fact_type, risk_level, risk_source, matched_words, affinity,
+          low_affinity, aliases, evidence, evidence_due_at, status, submitted_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, '[]'::jsonb, $13, $14, '[]'::jsonb, $15, $16, $17, $18)`,
+      [candidateId, atom.tenant_id, batchId, atom.product_space_id, atom.pool_id,
+        atom.dimension_id, atom.fid, atom.content, atom.normalized, atom.fact_type,
+        atom.risk_level, atom.risk_source, atom.affinity,
+        atom.affinity !== null && atom.affinity < line, atom.evidence, dueAt, status, actor.id],
+    );
+    if (atom.risk_level === 'high') {
+      await c.query(
+        `INSERT INTO atom_conflicts (conflict_id, candidate_id, type, status, detail)
+         VALUES ($1, $2, 'high_risk_single_review', 'pending_gate', $3::jsonb)`,
+        [randomUUID(), candidateId, JSON.stringify({ risk_level: atom.risk_level, risk_source: atom.risk_source })],
+      );
+      if (!hasEvidence) {
+        await c.query(
+          `INSERT INTO atom_conflicts (conflict_id, candidate_id, type, status, detail)
+           VALUES ($1, $2, 'evidence_required', 'blocked', $3::jsonb)`,
+          [randomUUID(), candidateId, JSON.stringify({ risk_level: atom.risk_level, risk_source: atom.risk_source })],
+        );
+      }
+    }
+    if (status === 'pending_evidence') {
+      const open = await c.query(
+        `SELECT 1 FROM ops_todos WHERE todo_type = 'evidence' AND entity_type = 'atom_candidate'
+           AND entity_id = $1 AND status = 'open' LIMIT 1`, [candidateId],
+      );
+      if (open.rows.length === 0) {
+        await c.query(
+          `INSERT INTO ops_todos (todo_id, tenant_id, todo_type, entity_type, entity_id, status,
+                                  assignee_role, detail, due_at)
+           VALUES ($1, $2, 'evidence', 'atom_candidate', $3, 'open', 'operations', $4::jsonb, $5)`,
+          [randomUUID(), atom.tenant_id, candidateId,
+            JSON.stringify({ reason: 'evidence_missing', evidence_due_days: days }), dueAt],
+        );
+      }
+    }
+    await appendAudit(c, {
+      tenantId: atom.tenant_id, actorId: actor.id, actorRoles: actor.roles, via: actor.via ?? 'declared',
+      action: 'atom.restore', entityType: 'product_atom_instance', entityId: atomId,
+      detail: { batch_id: batchId, candidate_id: candidateId, reenters_review: true },
+    });
+    const created = await c.query<CandidateRow>(
+      `SELECT ${CAND_COLS} FROM atom_candidates WHERE candidate_id = $1`, [candidateId],
+    );
+    return candidateWithConflicts(c, created.rows[0]!);
+  });
+}
