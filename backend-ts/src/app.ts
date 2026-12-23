@@ -149,6 +149,7 @@ import {
   parseFcwQuery,
   renderCsv,
   renderJson,
+  createExportJob,
   requireExportAgentKey,
 } from './core/exports.js';
 import {
@@ -275,6 +276,13 @@ const agentKeyIssueSchema = z.object({
 const clientKeyIssueSchema = z.object({
   tenant_id: z.string().min(1).max(64),
   client_name: z.string().min(1).max(128),
+  actor: actorSchema,
+});
+
+const exportJobCreateSchema = z.object({
+  tenant_id: z.string().min(1),
+  product_space_id: z.string().nullable().optional(),
+  format: z.enum(['csv', 'json']).default('csv'),
   actor: actorSchema,
 });
 
@@ -2304,6 +2312,13 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       .headers(pageHeaders(page, `fcw-${parsed.tenantId}.json`))
       .type('application/json; charset=utf-8')
       .send(renderJson(parsed.tenantId, parsed.productSpaceId, page));
+  });
+
+  app.post('/api/exports/jobs', async (request, reply) => {
+    await requireExportAgentKey(options.pool, request.headers.authorization);
+    const body = parseInput(exportJobCreateSchema, request.body);
+    reply.status(201);
+    return createExportJob(options.pool, body, 'agent_key');
   });
 
   app.get('/api/exports/jobs', async (request) => {

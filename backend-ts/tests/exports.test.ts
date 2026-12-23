@@ -69,6 +69,7 @@ describe('export jobs and FCW export routes', () => {
     if (app) await app.close();
     await pool.query('DELETE FROM export_jobs WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM final_content_whitelists WHERE tenant_id = $1', [tenantId]);
+    await pool.query('DELETE FROM audit_logs WHERE tenant_id = $1', [tenantId]);
     await pool.query('DELETE FROM agent_api_keys WHERE key_prefix = $1', [secret.slice(0, 12)]);
     await pool.end();
   });
@@ -212,5 +213,25 @@ describe('export jobs and FCW export routes', () => {
     });
     expect(failed.statusCode).toBe(409);
     expect(failed.json()).toEqual({ detail: 'disk full' });
+  });
+
+  it('creates a synchronous completed export job with audit', async () => {
+    const unauthorized = await app.inject({
+      method: 'POST', url: '/api/exports/jobs',
+      payload: { tenant_id: tenantId, format: 'json', actor: { id: 'ops', roles: [] } },
+    });
+    expect(unauthorized.statusCode).toBe(401);
+    const created = await app.inject({
+      method: 'POST', url: '/api/exports/jobs', headers: auth,
+      payload: { tenant_id: tenantId, product_space_id: productSpaceId, format: 'json', actor: { id: 'ops', roles: [] } },
+    });
+    expect(created.statusCode).toBe(201);
+    const body = created.json() as { job_id: string; status: string; row_count: number; file_name: string };
+    expect(body).toMatchObject({ status: 'completed', row_count: 2, file_name: `fcw-${tenantId}.json` });
+    const audit = await pool.query<{ action: string; detail: Record<string, unknown> }>(
+      `SELECT action, detail FROM audit_logs WHERE entity_id = $1`, [body.job_id],
+    );
+    expect(audit.rows[0]?.action).toBe('export.job_created');
+    expect(audit.rows[0]?.detail).toMatchObject({ format: 'json', row_count: 2, total: 2, truncated: false });
   });
 });

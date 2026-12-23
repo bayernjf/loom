@@ -1,4 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
+
+import { appendAudit } from './audit.js';
 
 import { AppError } from '../errors.js';
 import { parseBearer, verifyAgentKey } from './api_keys.js';
@@ -270,4 +273,49 @@ export async function downloadExportJob(
     body: renderCsv(page.final_ids),
     headers: pageHeaders(page, job.file_name),
   };
+}
+
+export async function createExportJob(
+  pool: Pool,
+  input: { tenant_id: string; product_space_id?: string | null | undefined; format: 'csv' | 'json'; actor: { id: string; roles: string[] } },
+  via: 'agent_key' | 'declared',
+) {
+  const page = await fetchExportPage(pool, {
+    tenantId: input.tenant_id,
+    productSpaceId: input.product_space_id ?? null,
+    limit: null,
+    offset: 0,
+  });
+  const jobId = randomUUID();
+  const fileName = `fcw-${input.tenant_id}.${input.format}`;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const inserted = await client.query<ExportJobRow>(
+      `INSERT INTO export_jobs
+         (job_id, tenant_id, product_space_id, format, status, row_count, file_name,
+          requested_by, completed_at)
+       VALUES ($1, $2, $3, $4, 'completed', $5, $6, $7, now())
+       RETURNING job_id, tenant_id, product_space_id, format, status, row_count,
+                 file_name, requested_by, error, created_at, completed_at`,
+      [jobId, input.tenant_id, input.product_space_id ?? null, input.format,
+        page.final_ids.length, fileName, input.actor.id],
+    );
+    await appendAudit(client, {
+      tenantId: input.tenant_id, actorId: input.actor.id, actorRoles: [],
+      via, action: 'export.job_created', entityType: 'export_job', entityId: jobId,
+      detail: {
+        format: input.format, row_count: page.final_ids.length,
+        product_space_id: input.product_space_id ?? null,
+        total: page.total, limit: page.limit, truncated: page.truncated,
+      },
+    });
+    await client.query('COMMIT');
+    return jobView(inserted.rows[0]!);
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 }
