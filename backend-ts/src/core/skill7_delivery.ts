@@ -44,6 +44,11 @@ export interface DeliverInput {
   confidence?: number | null | undefined;
   input_tokens?: number | null | undefined;
   output_tokens?: number | null | undefined;
+  source?: 'delivery' | 'llm_auto' | undefined;
+  model_id?: string | null | undefined;
+  input_cost?: number | null | undefined;
+  output_cost?: number | null | undefined;
+  currency_code?: string | null | undefined;
 }
 
 const TARGET_TYPES = new Set([
@@ -283,6 +288,7 @@ function runView(row: Record<string, unknown>) {
     output: row.output,
     input_tokens: row.input_tokens,
     output_tokens: row.output_tokens,
+    model_id: row.model_id,
     confidence: row.confidence,
     error: row.error,
     created_by: row.created_by,
@@ -353,10 +359,10 @@ export async function deliverSkillRun(
          (run_id, skill_id, wf_id, tenant_id, product_space_id, intake_id, status, source,
           input, output, input_tokens, output_tokens, model_id, input_cost, output_cost,
           currency_code, confidence, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, 'succeeded', 'delivery',
-               $7::jsonb, $8::jsonb, $9, $10, NULL, NULL, NULL, NULL, $11, $12)
+       VALUES ($1, $2, $3, $4, $5, $6, 'succeeded', $13,
+               $7::jsonb, $8::jsonb, $9, $10, $14, $15, $16, $17, $11, $12)
        RETURNING run_id, skill_id, wf_id, tenant_id, product_space_id, intake_id,
-                 status, source, input, output, input_tokens, output_tokens,
+                 status, source, input, output, input_tokens, output_tokens, model_id,
                  confidence, error, created_by, created_at`,
       [
         runId, input.skill_id, wfId, tenantId, productSpaceId, intakeId,
@@ -364,6 +370,9 @@ export async function deliverSkillRun(
         input.output == null ? null : JSON.stringify(input.output),
         input.input_tokens ?? null, input.output_tokens ?? null,
         input.confidence ?? null, actor.id,
+        input.source ?? 'delivery',
+        input.model_id ?? null,
+        input.input_cost ?? null, input.output_cost ?? null, input.currency_code ?? null,
       ],
     );
 
@@ -411,8 +420,8 @@ export async function deliverSkillRun(
         wf_id: wfId,
         candidates: input.candidates.length,
         model_tier: skill.model_tier ?? null,
-        model_id: null,
-        source: 'delivery',
+        model_id: input.model_id ?? null,
+        source: input.source ?? 'delivery',
         anchor: intakeAnchor ? 'intake' : 'product_space',
       },
     });

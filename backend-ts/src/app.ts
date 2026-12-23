@@ -209,6 +209,7 @@ import {
   LockBackendError,
   LockLost,
   LockUnavailable,
+  RESTOCK_LOCK,
   SWEEP_LOCK,
   type LeaderLease,
   type LockRedisLike,
@@ -222,6 +223,11 @@ import { appendAudit } from './core/audit.js';
 import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, decideContent, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck, discardContent, setContentPublishInfo, reviseContent, rejectVideoGenerationTask, attachVideoTaskToContent, createVideoGenerationTask, approveVideoGenerationTask, syncVideoGenerationTask, submitLegacyContentCandidate } from './core/content_read.js';
 import { editContentBody } from './core/content_review.js';
 import { generateContent, regenerateContent } from './core/content_generation.js';
+import { invokeFieldPlan } from './core/field_plan_invoke.js';
+import { invokeAtomExpand } from './core/atom_expand_invoke.js';
+import { invokeC1Recognition, invokeC7Resolve } from './core/modeling_llm_invoke.js';
+import { invokePwcBuild } from './core/pwc_build_invoke.js';
+import { runRestock } from './core/restock_run.js';
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { assembleFcw, createFcwAssemblyTask, previewFcwAssembly } from './core/fcw_actions.js';
@@ -3064,6 +3070,94 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       actor,
       via,
     );
+  });
+
+  const fieldPlanInvokeSchema = z.object({
+    target_atom_min: z.number().int().min(1).nullable().optional(),
+    target_atom_max: z.number().int().min(1).nullable().optional(),
+    actor: actorSchema,
+  });
+  app.post('/api/product-spaces/:product_space_id/field-pools/llm-plan', async (request, reply) => {
+    const body = parseInput(fieldPlanInvokeSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    const result = await invokeFieldPlan(options.pool, productSpaceId, body, actor, via);
+    reply.code(201);
+    return result;
+  });
+
+  const atomExpandInvokeSchema = z.object({
+    batch_size: z.number().int().min(1).nullable().optional(),
+    actor: actorSchema,
+  });
+  app.post('/api/product-spaces/:product_space_id/atom-batches/llm-expand', async (request, reply) => {
+    const body = parseInput(atomExpandInvokeSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    const result = await invokeAtomExpand(options.pool, productSpaceId, body, actor, via);
+    reply.code(201);
+    return result;
+  });
+
+  app.post('/api/intakes/:intake_id/c1-recognition/llm-invoke', async (request, reply) => {
+    parseInput(actorOnlySchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { intake_id: intakeId } = request.params as { intake_id: string };
+    const result = await invokeC1Recognition(options.pool, intakeId, actor, via);
+    reply.code(201);
+    return result;
+  });
+
+  const c7ResolveInvokeSchema = z.object({
+    category_id: z.string().min(1),
+    required_fids: z.array(z.string()).default([]),
+    actor: actorSchema,
+  });
+  app.post('/api/intakes/:intake_id/c7/llm-resolve', async (request, reply) => {
+    const body = parseInput(c7ResolveInvokeSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { intake_id: intakeId } = request.params as { intake_id: string };
+    const result = await invokeC7Resolve(
+      options.pool, intakeId, { category_id: body.category_id, required_fids: body.required_fids }, actor, via,
+    );
+    reply.code(201);
+    return result;
+  });
+
+  app.post('/api/product-spaces/:product_space_id/pwc/llm-build', async (request, reply) => {
+    parseInput(actorOnlySchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    const result = await invokePwcBuild(options.pool, productSpaceId, actor, via);
+    reply.code(201);
+    return result;
+  });
+
+  app.post('/api/admin/restock/run', async (request) => {
+    const body = parseInput(actorOnlySchema, request.body);
+    requireAnyRole(body.actor, PLATFORM_ADMIN);
+    let lease: LeaderLease | null = null;
+    if (baseConfig.distributedLockEnabled) {
+      try {
+        lease = await acquireLeaderLease(options.lockRedis, RESTOCK_LOCK);
+      } catch (error) {
+        if (error instanceof LockUnavailable) throw new AppError(409, 'restock sweep already running');
+        if (error instanceof LockBackendError) {
+          throw new AppError(503, 'lock backend unavailable');
+        }
+        throw error;
+      }
+    }
+    try {
+      const optionsForRun: { honorBackoff: boolean; fence?: number | null } = { honorBackoff: false };
+      if (lease?.fence !== null && lease?.fence !== undefined) optionsForRun.fence = lease.fence;
+      return await runRestock(options.pool, optionsForRun);
+    } catch (error) {
+      if (error instanceof LockLost) throw new AppError(409, 'restock aborted: leader lock lost mid-run');
+      throw error;
+    } finally {
+      if (lease) await lease.release();
+    }
   });
 
   app.post('/api/product-spaces/:product_space_id/field-pools', async (request) => {
