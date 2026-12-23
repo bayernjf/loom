@@ -223,6 +223,7 @@ import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask,
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { assembleFcw, createFcwAssemblyTask, previewFcwAssembly } from './core/fcw_actions.js';
+import { deliverSkillRun } from './core/skill7_delivery.js';
 import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
 import { applyIntakeEvent, createIntake, opsDecideIntake, patchIntakeProfile, setIntakeTargetLanguages } from './core/intake_write.js';
 import { resolveC7, submitC1Recognition } from './core/modeling_c1_c7.js';
@@ -345,6 +346,23 @@ export interface BuildAppOptions {
 const actorSchema = z.object({
   id: z.string().min(1),
   roles: z.array(z.string()).default([]),
+});
+
+const skillRunDeliverSchema = z.object({
+  skill_id: z.string().min(1),
+  wf_id: z.string().nullable().optional(),
+  product_space_id: z.string().min(1).nullable().optional(),
+  intake_id: z.string().min(1).nullable().optional(),
+  input: z.record(z.string(), z.unknown()).nullable().optional(),
+  output: z.record(z.string(), z.unknown()).nullable().optional(),
+  candidates: z.array(z.object({
+    target_type: z.enum(['pwc_combo', 'field_plan', 'c1_recognition', 'atom_batch', 'c7_layer4', 'package_draft']),
+    payload: z.record(z.string(), z.unknown()),
+  })).default([]),
+  confidence: z.number().min(0).max(1).nullable().optional(),
+  input_tokens: z.number().int().min(0).nullable().optional(),
+  output_tokens: z.number().int().min(0).nullable().optional(),
+  actor: actorSchema,
 });
 
 const videoTaskRejectSchema = z.object({
@@ -2736,6 +2754,12 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     } finally {
       await lease?.release();
     }
+  });
+
+  app.post('/api/skill-runs', async (request) => {
+    const body = parseInput(skillRunDeliverSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return deliverSkillRun(options.pool, body, actor, via);
   });
 
   app.get('/api/skill-runs', async (request) => {
