@@ -235,6 +235,8 @@ import { approveAdapterCandidate, rejectAdapterCandidate } from './core/adapter_
 import { createAdapterCandidate, previewPlatformAdapter } from './core/adapter_preview.js';
 import { approveCcrDowngrades, decideLawReview, runCcr } from './core/law_actions.js';
 import { archivePwc, gatePwc, markPwcHot } from './core/pwc_actions.js';
+import { consumePwc } from './core/pwc_consume.js';
+import { runPwcFunnel } from './core/pwc_funnel.js';
 import { evaluatePwsReadiness, freezePws } from './core/pws_actions.js';
 import { decideFieldPoolGate, getCurrentFieldPool, getPwsReadiness, listPlatformAdapterCandidates, promoteG2Candidate, restoreFieldPoolDimension } from './core/product_read.js';
 import { listReviewWorkbenchCandidates } from './core/workbench_read.js';
@@ -884,6 +886,34 @@ const categoryCreateSchema = z.object({
 const templateUpsertSchema = z.object({
   field_list: z.array(z.string()),
   status: z.string().default('draft'),
+  actor: actorSchema,
+});
+
+const pwcGoalSchema = z.enum(['ENGAGEMENT', 'CONVERSION', 'EDUCATION', 'TRUST', 'RETENTION']);
+
+const pwcFunnelComboSchema = z.object({
+  atom_ids: z.array(z.string().min(1)).min(2),
+  goals: z.array(pwcGoalSchema).default([]),
+  weight: z.number().min(0).max(1).nullable().optional(),
+  logic_score: z.number().min(0).max(1).nullable().optional(),
+  fit_score: z.number().min(0).max(1).nullable().optional(),
+  strategy_refs: z.array(z.string()).default([]),
+  structure_refs: z.array(z.string()).default([]),
+  expression_refs: z.array(z.string()).default([]),
+});
+
+const pwcFunnelSchema = z.object({
+  combos: z.array(pwcFunnelComboSchema).min(1),
+  source: z.enum(['ai', 'manual', 'hybrid']).default('ai'),
+  batch_size: z.number().int().min(1).nullable().optional(),
+  actor: actorSchema,
+});
+
+const pwcConsumeSchema = z.object({
+  platform: z.string().min(1),
+  account: z.string().min(1),
+  slot: z.string().min(1),
+  goals: z.array(pwcGoalSchema).nullable().optional(),
   actor: actorSchema,
 });
 
@@ -3282,6 +3312,41 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   app.get('/api/product-spaces/:product_space_id/pwcs', async (request) => {
     const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
     return listPwcs(options.pool, productSpaceId, request.query as Record<string, unknown>);
+  });
+
+  app.post('/api/product-spaces/:product_space_id/pwc/funnel', async (request) => {
+    const body = parseInput(pwcFunnelSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    return runPwcFunnel(
+      options.pool,
+      productSpaceId,
+      {
+        combos: body.combos,
+        source: body.source,
+        batch_size: body.batch_size,
+      },
+      actor,
+      via,
+    );
+  });
+
+  app.post('/api/product-spaces/:product_space_id/pwc/consume', async (request) => {
+    const body = parseInput(pwcConsumeSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    return consumePwc(
+      options.pool,
+      productSpaceId,
+      {
+        platform: body.platform,
+        account: body.account,
+        slot: body.slot,
+        goals: body.goals,
+      },
+      actor,
+      via,
+    );
   });
 
   app.post('/api/admin/ops-todos/sweep', async (request) => {
