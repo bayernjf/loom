@@ -935,3 +935,87 @@ export async function reviseContent(pool: Pool, contentId: string, tenantId: str
   if (!updated) throw new AppError(404, 'content not found');
   return updated.view;
 }
+
+export async function createVideoGenerationTask(
+  pool: Pool,
+  contentId: string,
+  input: { mode: string; prompt: string; seconds: number; size: string; aspect_ratio: string },
+  actor: { id: string; roles: string[] },
+  via: 'staff_token' | 'declared',
+  options: { videoRealEnabled: boolean },
+) {
+  const { resolveVideoRoute } = await import('./model_registry/gateway.js');
+  if (!options.videoRealEnabled) throw new AppError(409, 'real video generation is disabled');
+  const modes = ['text', 'keyframe', 'reference'];
+  const sizes = ['720P', '1080P', '1K', '2K'];
+  const ratios = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'];
+  if (!modes.includes(input.mode)) throw new AppError(422, `mode must be one of ${modes.join(', ')}`);
+  if (!Number.isInteger(input.seconds)) throw new AppError(422, 'seconds must be an integer');
+  if (input.seconds < 4 || input.seconds > 12) throw new AppError(422, 'seconds must be between 4 and 12');
+  if (!sizes.includes(input.size)) throw new AppError(422, `size must be one of ${sizes.join(', ')}`);
+  if (!ratios.includes(input.aspect_ratio)) throw new AppError(422, `aspect_ratio must be one of ${ratios.join(', ')}`);
+  if (!input.prompt || !input.prompt.trim()) throw new AppError(422, 'prompt must not be empty');
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const contentResult = await client.query<{ content_id: string; final_id: string | null; tenant_id: string }>(
+      'SELECT content_id, final_id, tenant_id FROM content_products WHERE content_id = $1',
+      [contentId],
+    );
+    const content = contentResult.rows[0];
+    if (!content) throw new AppError(404, `content not found: ${contentId}`);
+    if (!content.final_id) {
+      throw new AppError(422, 'content has no final_id; issue the FCW before generating video');
+    }
+    const route = await resolveVideoRoute(client);
+    const taskId = randomUUID();
+    try {
+      await client.query(
+        `INSERT INTO video_generation_tasks
+           (task_id, content_id, final_id, tenant_id, provider, model_code, mode, prompt,
+            seconds, size, aspect_ratio, status, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending_approval', $12)`,
+        [
+          taskId, content.content_id, content.final_id, content.tenant_id, route.provider,
+          route.model_code, input.mode, input.prompt.trim(), input.seconds, input.size,
+          input.aspect_ratio, actor.id,
+        ],
+      );
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') {
+        throw new AppError(409, `content ${contentId} already has an open video generation task`);
+      }
+      throw error;
+    }
+    await appendAudit(client, {
+      tenantId: content.tenant_id,
+      actorId: actor.id,
+      actorRoles: actor.roles,
+      via,
+      action: 'video_task.create',
+      entityType: 'video_generation_task',
+      entityId: taskId,
+      detail: {
+        content_id: content.content_id,
+        final_id: content.final_id,
+        mode: input.mode,
+        seconds: input.seconds,
+        size: input.size,
+        aspect_ratio: input.aspect_ratio,
+        model_code: route.model_code,
+      },
+    });
+    const inserted = await client.query<VideoTaskRow>(
+      `SELECT ${VIDEO_TASK_COLUMNS} FROM video_generation_tasks WHERE task_id = $1`,
+      [taskId],
+    );
+    await client.query('COMMIT');
+    return videoTaskView(inserted.rows[0]!);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
