@@ -192,6 +192,7 @@ import { getImportJob, listImportJobs } from './core/imports.js';
 import { sweepDueOpsTodos } from './core/ops_tasks.js';
 import { buildAgentCard } from './core/a2a_card.js';
 import { handleJsonRpc } from './core/a2a_rpc.js';
+import { handleMcp } from './core/mcp.js';
 import { appendAudit } from './core/audit.js';
 import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, decideContent, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck, discardContent, setContentPublishInfo } from './core/content_read.js';
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
@@ -302,6 +303,7 @@ export interface BuildAppOptions {
   objectStorage?: ObjectStorage | null;
   videoUploadMaxBytes?: number;
   s3Bucket?: string;
+  mcpEnabled?: boolean;
 }
 
 const actorSchema = z.object({
@@ -965,6 +967,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     options.objectStorage !== undefined ? options.objectStorage : createObjectStorage(baseConfig);
   const videoUploadMaxBytes = options.videoUploadMaxBytes ?? baseConfig.videoUploadMaxBytes;
   const s3Bucket = options.s3Bucket ?? baseConfig.s3Bucket;
+  const mcpEnabled = options.mcpEnabled ?? baseConfig.mcpEnabled;
   app.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, body, done) => {
     done(null, body);
   });
@@ -2974,6 +2977,64 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const response = handleJsonRpc(payload);
     await auditTask(response);
     return response;
+  });
+
+  app.post('/mcp', async (request, reply) => {
+    const token = parseBearer(request.headers.authorization ?? null);
+    const key = token ? await verifyAgentKey(options.pool, token) : null;
+    if (!key) throw new AppError(401, 'invalid or revoked agent API key');
+    const payload =
+      request.body && typeof request.body === 'object' && !Array.isArray(request.body)
+        ? (request.body as Record<string, unknown>)
+        : {};
+    if (!mcpEnabled) {
+      return reply.code(404).send({
+        jsonrpc: '2.0',
+        id: payload.id ?? null,
+        error: { code: -32601, message: 'MCP endpoint disabled' },
+      });
+    }
+    const response = handleMcp(payload);
+    const body = { jsonrpc: '2.0', id: payload.id ?? null, ...response };
+    const params =
+      payload.params && typeof payload.params === 'object' && !Array.isArray(payload.params)
+        ? (payload.params as Record<string, unknown>)
+        : {};
+    const result =
+      response.result && typeof response.result === 'object' && !Array.isArray(response.result)
+        ? (response.result as Record<string, unknown>)
+        : {};
+    const error =
+      response.error && typeof response.error === 'object' && !Array.isArray(response.error)
+        ? (response.error as Record<string, unknown>)
+        : {};
+    const client = await options.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await appendAudit(client, {
+        tenantId: '_platform',
+        actorId: key.keyId,
+        actorRoles: null,
+        via: 'agent_key',
+        action: 'mcp.request',
+        entityType: 'mcp_request',
+        entityId: String(payload.id || ''),
+        detail: {
+          agent_key: key.name,
+          method: payload.method ?? null,
+          tool: payload.method === 'tools/call' ? (params.name ?? null) : null,
+          result_type: result.resultType ?? null,
+          error_code: error.code ?? null,
+        },
+      });
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+    return body;
   });
 
   app.post('/api/intakes', async (request, reply) => {

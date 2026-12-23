@@ -87,7 +87,7 @@ function parseSkillAndParams(message: JsonObject): [string, JsonObject] {
   throw new Error('no skill found in message; include a data part with a skill field');
 }
 
-function runPlanSkill(skillId: string, params: JsonObject) {
+export function runPlanSkill(skillId: string, params: JsonObject) {
   const plan = SKILL_PLANS[skillId];
   if (!plan) {
     return {
