@@ -6,7 +6,7 @@ import { parsePaging } from './observability_read.js';
 const TARGET_TYPES = new Set(['pwc_combo', 'field_plan', 'c1_recognition', 'atom_batch', 'c7_layer4']);
 const STATES = new Set(['pending_review', 'applied', 'archived']);
 const RISKS = new Set(['critical', 'high', 'medium', 'low']);
-const RISK_RANK: Record<string, number> = { low: 0, medium: 1, high: 2, critical: 3 };
+export const RISK_RANK: Record<string, number> = { low: 0, medium: 1, high: 2, critical: 3 };
 const BATCH_RISK_CEILING = 2;
 
 interface CandidateRow {
@@ -58,7 +58,7 @@ function needsDetail(targetType: string, payload: Record<string, unknown>, line:
   return payloadConfidences(payload, []).some((conf) => conf < line);
 }
 
-function deriveRisk(
+export function deriveRisk(
   targetType: string,
   payload: Record<string, unknown>,
   sensitive: Set<string>,

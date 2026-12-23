@@ -224,6 +224,7 @@ import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, lis
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { assembleFcw, createFcwAssemblyTask, previewFcwAssembly } from './core/fcw_actions.js';
 import { deliverSkillRun } from './core/skill7_delivery.js';
+import { batchApproveSkillCandidates, decideSkillCandidate } from './core/skill7_actions.js';
 import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
 import { applyIntakeEvent, createIntake, opsDecideIntake, patchIntakeProfile, setIntakeTargetLanguages } from './core/intake_write.js';
 import { resolveC7, submitC1Recognition } from './core/modeling_c1_c7.js';
@@ -346,6 +347,19 @@ export interface BuildAppOptions {
 const actorSchema = z.object({
   id: z.string().min(1),
   roles: z.array(z.string()).default([]),
+});
+
+const skillCandidateDecisionSchema = z.object({
+  decision: z.enum(['confirmed', 'modified', 'rejected']),
+  payload: z.record(z.string(), z.unknown()).nullable().optional(),
+  reason: z.string().nullable().optional(),
+  actor: actorSchema,
+});
+
+const reviewWorkbenchBatchApproveSchema = z.object({
+  candidate_ids: z.array(z.string().min(1)).min(1),
+  reason: z.string().nullable().optional(),
+  actor: actorSchema,
 });
 
 const skillRunDeliverSchema = z.object({
@@ -2769,6 +2783,19 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   app.get('/api/skill-runs/:run_id', async (request) => {
     const { run_id: runId } = request.params as { run_id: string };
     return getSkillRun(options.pool, runId);
+  });
+
+  app.post('/api/review-workbench/batch-approve', async (request) => {
+    const body = parseInput(reviewWorkbenchBatchApproveSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return batchApproveSkillCandidates(options.pool, body.candidate_ids, body.reason, actor, via);
+  });
+
+  app.post('/api/skill-candidates/:candidate_id/decision', async (request) => {
+    const { candidate_id: candidateId } = request.params as { candidate_id: string };
+    const body = parseInput(skillCandidateDecisionSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return decideSkillCandidate(options.pool, candidateId, body, actor, via);
   });
 
   app.get('/api/review-workbench/candidates', async (request) => {

@@ -18,7 +18,7 @@ interface WorkflowStep {
   candidate_target?: string;
   single_candidate?: boolean;
 }
-interface Workflow {
+export interface Workflow {
   wf_id: string;
   skills?: WorkflowStep[];
   gates?: Array<{ channel?: string; role?: string }>;
@@ -57,7 +57,7 @@ function runtimeDir(): string {
   return (process.env.LOOM_RUNTIME_DIR ?? '').trim() || fileURLToPath(new URL('../../../runtime', import.meta.url));
 }
 
-function loadRegistry(): { skills: Map<string, SkillDef>; workflows: Map<string, Workflow> } {
+export function loadRegistry(): { skills: Map<string, SkillDef>; workflows: Map<string, Workflow> } {
   const root = runtimeDir();
   const skills = new Map<string, SkillDef>();
   const workflows = new Map<string, Workflow>();
@@ -91,7 +91,7 @@ function workflowOfSkill(workflows: Map<string, Workflow>, skillId: string): str
   return null;
 }
 
-function reviewRole(workflows: Map<string, Workflow>, wfId: string): string {
+export function reviewRole(workflows: Map<string, Workflow>, wfId: string): string {
   const wf = workflows.get(wfId);
   if (!wf) throw new AppError(422, `unregistered skill/workflow: ${JSON.stringify(wfId)}`);
   for (const gate of wf.gates ?? []) {
@@ -116,7 +116,7 @@ function isNumberInRange(value: unknown, min: number, max: number): boolean {
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 }
 
-function validatePayload(targetType: string, payload: JsonObject): void {
+export function validatePayload(targetType: string, payload: JsonObject): void {
   if (targetType === 'pwc_combo') {
     const combos = payload.combos;
     if (!Array.isArray(combos) || combos.length === 0) {
