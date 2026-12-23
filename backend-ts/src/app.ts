@@ -194,7 +194,7 @@ import { buildAgentCard } from './core/a2a_card.js';
 import { handleJsonRpc } from './core/a2a_rpc.js';
 import { handleMcp } from './core/mcp.js';
 import { appendAudit } from './core/audit.js';
-import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, decideContent, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck, discardContent, setContentPublishInfo } from './core/content_read.js';
+import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, decideContent, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck, discardContent, setContentPublishInfo, submitLegacyContentCandidate } from './core/content_read.js';
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
@@ -324,6 +324,30 @@ const contentPublishInfoSchema = z.object({
 
 const contentDecisionSchema = z.object({
   reason: z.string().nullable().optional(),
+  actor: actorSchema,
+});
+
+const contentBaseConstraintsSchema = z.object({
+  wordlist: z.array(z.string()).default([]),
+  banned: z.array(z.string()).default([]),
+  brand: z.array(z.string()).default([]),
+  locale: z
+    .string()
+    .min(2)
+    .max(16)
+    .regex(/^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})?$/)
+    .nullable()
+    .optional(),
+});
+
+const contentBaseRequestSchema = z.object({
+  product_id: z.string().min(1),
+  channel: z.string().min(1),
+  content_type: z.enum(['detail', 'post', 'short_video_script', 'qa']),
+  inputs: z.record(z.string(), z.unknown()).default({}),
+  constraints: contentBaseConstraintsSchema.default({ wordlist: [], banned: [], brand: [] }),
+  idempotency_key: z.string().min(1).nullable().optional(),
+  locale: z.string().min(1).nullable().optional(),
   actor: actorSchema,
 });
 
@@ -2699,6 +2723,14 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const { candidate_id: candidateId } = request.params as { candidate_id: string };
     const body = parseInput(reviewLegacyContentSchema, request.body);
     return reviewLegacyContentCandidate(options.pool, candidateId, body);
+  });
+
+  app.post('/api/v1/content/requests', async (request, reply) => {
+    await requireContentMachineKey(options.pool, request.headers.authorization);
+    const body = parseInput(contentBaseRequestSchema, request.body);
+    const created = await submitLegacyContentCandidate(options.pool, body);
+    reply.code(201);
+    return created;
   });
 
   app.get('/api/v1/content/:candidate_id', async (request) => {

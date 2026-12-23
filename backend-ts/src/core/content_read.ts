@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type { Pool } from 'pg';
 
 import { AppError } from '../errors.js';
@@ -397,6 +399,117 @@ export async function getLegacyContentCandidate(pool: Pool, candidateId: string)
   const row = result.rows[0];
   if (!row) throw new AppError(404, 'content candidate not found');
   return legacyCandidateView(row);
+}
+
+function collectInputTexts(value: unknown, out: string[]): void {
+  if (typeof value === 'string') {
+    out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const nested of value) collectInputTexts(nested, out);
+  } else if (value && typeof value === 'object') {
+    for (const nested of Object.values(value as Record<string, unknown>)) {
+      collectInputTexts(nested, out);
+    }
+  }
+}
+
+export async function submitLegacyContentCandidate(
+  pool: Pool,
+  body: {
+    product_id: string;
+    channel: string;
+    content_type: string;
+    inputs: Record<string, unknown>;
+    constraints: {
+      wordlist: string[];
+      banned: string[];
+      brand: string[];
+      locale?: string | null | undefined;
+    };
+    idempotency_key?: string | null | undefined;
+    locale?: string | null | undefined;
+    actor: { id: string; roles: string[] };
+  },
+) {
+  const idempotencyKey = body.idempotency_key ?? null;
+  if (idempotencyKey !== null) {
+    const existing = await pool.query<LegacyContentCandidateRow>(
+      `SELECT ${LEGACY_CANDIDATE_COLUMNS} FROM content_candidates WHERE idempotency_key = $1`,
+      [idempotencyKey],
+    );
+    if (existing.rows[0]) return legacyCandidateView(existing.rows[0]);
+  }
+  const texts: string[] = [];
+  collectInputTexts(body.inputs, texts);
+  for (const banned of body.constraints.banned) {
+    if (!banned) continue;
+    for (const text of texts) {
+      if (text.includes(banned)) {
+        throw new AppError(422, `content input hits banned word: '${banned}'`);
+      }
+    }
+  }
+  const title = Object.prototype.hasOwnProperty.call(body.inputs, 'title')
+    ? body.inputs.title
+    : body.product_id;
+  const producedBody: Record<string, unknown> = {
+    content_type: body.content_type,
+    channel: body.channel,
+    product_id: body.product_id,
+    title,
+    text: `[deterministic] ${body.content_type} for ${body.product_id} on ${body.channel}`,
+    inputs: body.inputs,
+  };
+  const candidateId = randomUUID();
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query<LegacyContentCandidateRow>(
+      `INSERT INTO content_candidates
+         (candidate_id, product_id, channel, content_type, body, evidence_refs,
+          status, idempotency_key)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, 'pending_review', $7)
+       RETURNING ${LEGACY_CANDIDATE_COLUMNS}`,
+      [
+        candidateId,
+        body.product_id,
+        body.channel,
+        body.content_type,
+        JSON.stringify(producedBody),
+        JSON.stringify(['content-base:deterministic-assembly']),
+        idempotencyKey,
+      ],
+    );
+    await appendAudit(client, {
+      tenantId: 'default',
+      actorId: body.actor.id,
+      actorRoles: null,
+      via: 'declared',
+      action: 'content_base.candidate_submitted',
+      entityType: 'content_candidate',
+      entityId: candidateId,
+      detail: {
+        product_id: body.product_id,
+        channel: body.channel,
+        content_type: body.content_type,
+      },
+    });
+    await client.query('COMMIT');
+    return legacyCandidateView(result.rows[0]!);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    const code = (error as { code?: string }).code;
+    if (code === '23505' && idempotencyKey !== null) {
+      const existing = await pool.query<LegacyContentCandidateRow>(
+        `SELECT ${LEGACY_CANDIDATE_COLUMNS} FROM content_candidates WHERE idempotency_key = $1`,
+        [idempotencyKey],
+      );
+      if (existing.rows[0]) return legacyCandidateView(existing.rows[0]);
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 function extractScriptStrings(value: unknown, out: string[]): void {
