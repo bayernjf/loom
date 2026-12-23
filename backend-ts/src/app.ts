@@ -234,7 +234,7 @@ import { approveAdapterCandidate, rejectAdapterCandidate } from './core/adapter_
 import { createAdapterCandidate, previewPlatformAdapter } from './core/adapter_preview.js';
 import { decideLawReview } from './core/law_actions.js';
 import { archivePwc, gatePwc, markPwcHot } from './core/pwc_actions.js';
-import { evaluatePwsReadiness } from './core/pws_actions.js';
+import { evaluatePwsReadiness, freezePws } from './core/pws_actions.js';
 import { decideFieldPoolGate, getCurrentFieldPool, getPwsReadiness, listPlatformAdapterCandidates, promoteG2Candidate, restoreFieldPoolDimension } from './core/product_read.js';
 import { listReviewWorkbenchCandidates } from './core/workbench_read.js';
 import { getCustomerEffectAnalytics } from './core/effects_analytics.js';
@@ -2848,6 +2848,31 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
     const { pws_id: pwsId } = request.params as { pws_id: string };
     return revokePws(options.pool, pwsId, body.reason, { ...actor, via });
+  });
+
+  app.post('/api/product-spaces/:product_space_id/pws/freeze', async (request) => {
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    const body = parseInput(
+      z.object({
+        reason_code: z
+          .enum([
+            'atom_compliance_suspend',
+            'atom_deprecated',
+            'wordlist_hit',
+            'product_fact_change',
+            'asset_increment',
+            'unrelated_change',
+          ])
+          .nullable()
+          .optional(),
+        note: z.string().max(500).nullable().optional(),
+        actor: actorSchema,
+      }),
+      request.body,
+    );
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    requireAnyRole(actor, 'operations');
+    return freezePws(options.pool, productSpaceId, body, actor, via);
   });
 
   app.post('/api/product-spaces/:product_space_id/pws/evaluate', async (request) => {
