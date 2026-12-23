@@ -237,6 +237,7 @@ import { approveCcrDowngrades, decideLawReview, runCcr } from './core/law_action
 import { archivePwc, gatePwc, markPwcHot } from './core/pwc_actions.js';
 import { consumePwc } from './core/pwc_consume.js';
 import { runPwcFunnel } from './core/pwc_funnel.js';
+import { submitFieldPool } from './core/field_pool_submit.js';
 import { evaluatePwsReadiness, freezePws } from './core/pws_actions.js';
 import { decideFieldPoolGate, getCurrentFieldPool, getPwsReadiness, listPlatformAdapterCandidates, promoteG2Candidate, restoreFieldPoolDimension } from './core/product_read.js';
 import { listReviewWorkbenchCandidates } from './core/workbench_read.js';
@@ -2870,6 +2871,42 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const fcw = await getFcw(options.pool, finalId);
     if (!fcw) throw new AppError(404, `FCW not found: ${finalId}`);
     return buildFcwMaterialPack(options.pool, fcw);
+  });
+
+  const fieldPoolDimensionSchema = z.object({
+    field_name: z.string().min(1),
+    role: z.string(),
+    source_route: z.string(),
+    confidence: z.number().min(0).max(1),
+    source_ref: z.string().nullable().optional(),
+    fid: z.string().nullable().optional(),
+    similarity: z.number().min(0).max(1).nullable().optional(),
+    related_fid: z.string().nullable().optional(),
+    definition: z.string().nullable().optional(),
+  });
+
+  const fieldPoolSubmitSchema = z.object({
+    dimensions: z.array(fieldPoolDimensionSchema).min(1),
+    target_atom_min: z.number().int().nullable().optional(),
+    target_atom_max: z.number().int().nullable().optional(),
+    actor: actorSchema,
+  });
+
+  app.post('/api/product-spaces/:product_space_id/field-pools', async (request) => {
+    const body = parseInput(fieldPoolSubmitSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    return submitFieldPool(
+      options.pool,
+      productSpaceId,
+      {
+        dimensions: body.dimensions,
+        target_atom_min: body.target_atom_min,
+        target_atom_max: body.target_atom_max,
+      },
+      actor,
+      via,
+    );
   });
 
   app.get('/api/product-spaces/:product_space_id/field-pools/current', async (request) => {
