@@ -112,6 +112,13 @@ import {
   publishPrompt,
 } from './core/skill_prompts.js';
 import {
+  claimOrphanEffect,
+  claimOrphanEffectBatch,
+  listContentEffects,
+  listOrphanEffects,
+  unclaimOrphanEffect,
+} from './core/effects_admin.js';
+import {
   archivePackage,
   createPackage,
   listPackages,
@@ -524,6 +531,24 @@ const promptPublishSchema = z.object({
   template: z.string().min(1),
   change_note: z.string().nullable().optional(),
   variables: z.record(z.string(), z.unknown()).default({}),
+  actor: actorSchema,
+});
+
+const effectClaimSchema = z.object({
+  record_id: z.string().min(1),
+  content_id: z.string().min(1),
+  actor: actorSchema,
+});
+
+const effectClaimBatchSchema = z.object({
+  items: z
+    .array(z.object({ record_id: z.string().min(1), content_id: z.string().min(1) }))
+    .min(1),
+  actor: actorSchema,
+});
+
+const effectUnclaimSchema = z.object({
+  external_content_id: z.string().min(1),
   actor: actorSchema,
 });
 
@@ -1881,6 +1906,59 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     await resolvePlatformAdminViewActor(request);
     const { skill_id: skillId, version } = request.params as { skill_id: string; version: string };
     return getPromptVersion(options.pool, skillId, version);
+  });
+
+  function parseEffectPaging(query: Record<string, unknown>): { limit: number; offset: number } {
+    const parseBounded = (raw: unknown, fallback: number, min: number, max: number, name: string) => {
+      if (raw === undefined) return fallback;
+      const value = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : Number.NaN;
+      if (!Number.isInteger(value) || value < min || value > max) {
+        throw new AppError(422, `${name}: invalid integer bound`);
+      }
+      return value;
+    };
+    return {
+      limit: parseBounded(query.limit, 20, 1, 100, 'limit'),
+      offset: parseBounded(query.offset, 0, 0, 500, 'offset'),
+    };
+  }
+
+  app.get('/api/admin/effects/orphans', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const paging = parseEffectPaging(request.query as Record<string, unknown>);
+    return listOrphanEffects(options.pool, paging);
+  });
+
+  app.get('/api/admin/effects', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const query = request.query as Record<string, unknown>;
+    const contentId = typeof query.content_id === 'string' ? query.content_id : '';
+    if (!contentId) throw new AppError(422, 'content_id: required');
+    const paging = parseEffectPaging(query);
+    return listContentEffects(options.pool, contentId, paging);
+  });
+
+  app.post('/api/admin/effects/claims', async (request) => {
+    const body = parseInput(effectClaimSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return claimOrphanEffect(
+      options.pool,
+      { record_id: body.record_id, content_id: body.content_id },
+      actor,
+      via,
+    );
+  });
+
+  app.post('/api/admin/effects/claims/batch', async (request) => {
+    const body = parseInput(effectClaimBatchSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return claimOrphanEffectBatch(options.pool, body.items, actor, via);
+  });
+
+  app.post('/api/admin/effects/claims/unclaim', async (request) => {
+    const body = parseInput(effectUnclaimSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return unclaimOrphanEffect(options.pool, body.external_content_id, actor, via);
   });
 
   app.get('/api/admin/agent-keys', async (request) => {
