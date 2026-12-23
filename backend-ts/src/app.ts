@@ -165,7 +165,7 @@ import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask,
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
-import { getCurrentFieldPool, getPwsReadiness, listPlatformAdapterCandidates } from './core/product_read.js';
+import { decideFieldPoolGate, getCurrentFieldPool, getPwsReadiness, listPlatformAdapterCandidates, promoteG2Candidate, restoreFieldPoolDimension } from './core/product_read.js';
 import { listReviewWorkbenchCandidates } from './core/workbench_read.js';
 import { getCustomerEffectAnalytics } from './core/effects_analytics.js';
 import {
@@ -566,6 +566,18 @@ const aiModelPatchSchema = z.object({
 
 const aiModelKeyCreateSchema = z.object({
   secret: z.string().min(8),
+  actor: actorSchema,
+});
+
+const fieldPoolGateSchema = z.object({
+  decision: z.enum(['approve', 'reject']),
+  reason: z.string().nullable().optional(),
+  actor: actorSchema,
+});
+
+const g2PromoteSchema = z.object({
+  fid: z.string().min(1),
+  cat: z.string().default('extension'),
   actor: actorSchema,
 });
 
@@ -2358,6 +2370,20 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     return getCurrentFieldPool(options.pool, productSpaceId);
   });
 
+  app.post('/api/field-pools/:pool_id/gate', async (request) => {
+    const body = parseInput(fieldPoolGateSchema, request.body);
+    const { pool_id: poolId } = request.params as { pool_id: string };
+    return decideFieldPoolGate(options.pool, poolId, body, body.actor);
+  });
+
+  app.post('/api/field-pools/:pool_id/dimensions/:dimension_id/restore', async (request) => {
+    const body = parseInput(actorOnlySchema, request.body);
+    const { pool_id: poolId, dimension_id: dimensionId } = request.params as {
+      pool_id: string; dimension_id: string;
+    };
+    return restoreFieldPoolDimension(options.pool, poolId, dimensionId, body.actor);
+  });
+
   app.get('/api/product-spaces/:product_space_id/pws/readiness', async (request) => {
     const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
     return getPwsReadiness(options.pool, productSpaceId);
@@ -2473,6 +2499,12 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   app.get('/api/admin/g2-candidates', async (request) => {
     await resolveDictViewActor(request);
     return listG2Candidates(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.post('/api/admin/g2-candidates/:candidate_id/promote', async (request) => {
+    const body = parseInput(g2PromoteSchema, request.body);
+    const { candidate_id: candidateId } = request.params as { candidate_id: string };
+    return promoteG2Candidate(options.pool, candidateId, body, body.actor);
   });
 
   for (const cardPath of ['/api/a2a/agent-card', '/.well-known/agent-card.json', '/.well-known/agent.json']) {
