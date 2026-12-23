@@ -166,6 +166,7 @@ import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, lis
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
 import { patchIntakeProfile, setIntakeTargetLanguages } from './core/intake_write.js';
+import { revokeFcw, revokePws } from './core/revoke_actions.js';
 import {
   archiveAtom, deprecateAtom, freezeAtom, overrideRisk, rejectAtom, rejectCandidate,
   resolveCluster, resumeAtom, reviveCandidate, supplementEvidence, suspendAtom, unfreezeAtom,
@@ -573,6 +574,8 @@ const aiModelKeyCreateSchema = z.object({
   secret: z.string().min(8),
   actor: actorSchema,
 });
+
+const reasonRevokeSchema = z.object({ reason: z.string().min(1).max(2000), actor: actorSchema });
 
 const intakeProfilePatchSchema = z.object({
   profile: z.record(z.string(), z.string()),
@@ -2410,6 +2413,13 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     return restoreFieldPoolDimension(options.pool, poolId, dimensionId, body.actor);
   });
 
+  app.post('/api/pws/:pws_id/revoke', async (request) => {
+    const body = parseInput(reasonRevokeSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { pws_id: pwsId } = request.params as { pws_id: string };
+    return revokePws(options.pool, pwsId, body.reason, { ...actor, via });
+  });
+
   app.get('/api/product-spaces/:product_space_id/pws/readiness', async (request) => {
     const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
     return getPwsReadiness(options.pool, productSpaceId);
@@ -2675,6 +2685,13 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     if (!tenantId) throw new AppError(422, 'tenant_id is required');
     const { intake_id: intakeId } = request.params as { intake_id: string };
     return setIntakeTargetLanguages(options.pool, intakeId, tenantId, body.languages, caller.actor, caller.tenantId === null ? 'staff_token' : 'client_key');
+  });
+
+  app.post('/api/admin/fcw/:final_id/revoke', async (request) => {
+    const body = parseInput(reasonRevokeSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { final_id: finalId } = request.params as { final_id: string };
+    return revokeFcw(options.pool, finalId, body.reason, { ...actor, via });
   });
 
   app.get('/api/admin/content/ready-to-publish', async (request) => {
