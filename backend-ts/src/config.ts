@@ -10,6 +10,7 @@ export interface AppConfig {
   awsSecretAccessKey: string | null;
   configCacheBroadcastEnabled: boolean;
   configCacheTtlMs: number;
+  publicBaseUrl: string;
 }
 
 export function normalizeDatabaseDsn(dsn: string): string {
@@ -36,5 +37,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       (env.LOOM_CONFIG_CACHE_BROADCAST_ENABLED ?? '').trim().toLowerCase(),
     ),
     configCacheTtlMs: Number(env.LOOM_CONFIG_CACHE_TTL_SECONDS ?? 300) * 1000,
+    publicBaseUrl: (env.LOOM_PUBLIC_BASE_URL ?? '').trim().replace(/\/+$/, ''),
   };
 }

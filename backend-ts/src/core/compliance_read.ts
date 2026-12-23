@@ -253,3 +253,143 @@ export async function listAdminWordlist(pool: Pool, query: Record<string, unknow
     activated_at: iso(row.activated_at),
   }));
 }
+
+const CCR_SEVERITY: Record<string, number> = {
+  blocked: 0,
+  downgrade_pending: 1,
+  approved: 2,
+  clean: 3,
+};
+
+export async function getComplianceOverview(pool: Pool, query: Record<string, unknown>) {
+  const tenantId = query.tenant_id;
+  if (typeof tenantId !== 'string' || !tenantId) {
+    throw new AppError(422, 'tenant_id: required');
+  }
+  const snapshots = await pool.query<{
+    pws_id: string;
+    product_space_id: string;
+    version: string;
+    tenant_id: string;
+  }>(
+    `SELECT pws_id, product_space_id, version, tenant_id
+       FROM pws_snapshots
+      WHERE tenant_id = $1 AND is_active = TRUE AND status = 'frozen'
+      ORDER BY created_at DESC, pws_id DESC`,
+    [tenantId],
+  );
+  if (snapshots.rows.length === 0) return { items: [] };
+  const pwsIds = snapshots.rows.map((s) => s.pws_id);
+  const reports = await pool.query<{
+    ccr_id: string;
+    pws_id: string;
+    country: string | null;
+    status: string;
+    block_required: boolean;
+    hits: Record<string, unknown> | null;
+    created_at: Date | null;
+  }>(
+    `SELECT ccr_id, pws_id, country, status, block_required, hits, created_at
+       FROM ccr_reports
+      WHERE pws_id = ANY($1)
+      ORDER BY created_at DESC, ccr_id DESC`,
+    [pwsIds],
+  );
+  const laws = await pool.query<{
+    pws_id: string;
+    status: string;
+    domain: string;
+    conclusion: string | null;
+    decided_at: Date | null;
+  }>(
+    `SELECT pws_id, status, domain, conclusion, decided_at
+       FROM law_reviews WHERE pws_id = ANY($1)`,
+    [pwsIds],
+  );
+  const spaceIds = [...new Set(snapshots.rows.map((s) => s.product_space_id))];
+  const spaces = await pool.query<{ product_space_id: string; intake_id: string | null }>(
+    'SELECT product_space_id, intake_id FROM product_spaces WHERE product_space_id = ANY($1)',
+    [spaceIds],
+  );
+  const spaceById = new Map(spaces.rows.map((row) => [row.product_space_id, row]));
+  const intakeIds = [...new Set(spaces.rows.map((r) => r.intake_id).filter((id): id is string => Boolean(id)))];
+  const names = new Map<string, string>();
+  if (intakeIds.length > 0) {
+    const intakes = await pool.query<{ intake_id: string; profile: Record<string, unknown> | null }>(
+      'SELECT intake_id, profile FROM product_intake_applications WHERE intake_id = ANY($1)',
+      [intakeIds],
+    );
+    for (const intake of intakes.rows) {
+      const name = intake.profile?.product_name;
+      if (typeof name === 'string' && name.trim()) names.set(intake.intake_id, name);
+    }
+  }
+  const latestByMarket = new Map<string, Map<string | null, typeof reports.rows[number]>>();
+  for (const report of reports.rows) {
+    const byMarket = latestByMarket.get(report.pws_id) ?? new Map<string | null, typeof report>();
+    if (!byMarket.has(report.country)) byMarket.set(report.country, report);
+    latestByMarket.set(report.pws_id, byMarket);
+  }
+  const lawByPws = new Map(laws.rows.map((law) => [law.pws_id, law]));
+  return {
+    items: snapshots.rows.map((snapshot) => {
+      const markets = [];
+      let worst: string | null = null;
+      let blockRequired = false;
+      let latestAt: Date | null = null;
+      for (const report of latestByMarket.get(snapshot.pws_id)?.values() ?? []) {
+        const hits = (report.hits ?? {}) as Record<string, unknown>;
+        markets.push({
+          country: report.country,
+          status: report.status,
+          block_required: report.block_required,
+          created_at: iso(report.created_at),
+          bans: Array.isArray(hits.bans) ? hits.bans : [],
+          downgrades: Array.isArray(hits.downgrades) ? hits.downgrades : [],
+        });
+        if (worst === null || (CCR_SEVERITY[report.status] ?? 99) < (CCR_SEVERITY[worst] ?? 99)) {
+          worst = report.status;
+        }
+        blockRequired = blockRequired || report.block_required;
+        if (report.created_at && (latestAt === null || new Date(report.created_at) > latestAt)) {
+          latestAt = new Date(report.created_at);
+        }
+      }
+      let ccr = null;
+      if (worst !== null) {
+        markets.sort((a, b) => {
+          const aNull = a.country === null ? 0 : 1;
+          const bNull = b.country === null ? 0 : 1;
+          if (aNull !== bNull) return aNull - bNull;
+          return (a.country ?? '').localeCompare(b.country ?? '');
+        });
+        ccr = {
+          worst_status: worst,
+          block_required: blockRequired,
+          latest_at: iso(latestAt),
+          markets,
+        };
+      }
+      const law = lawByPws.get(snapshot.pws_id);
+      const lawView = law
+        ? {
+            status: law.status,
+            domain: law.domain,
+            conclusion: law.conclusion,
+            decided_at: iso(law.decided_at),
+          }
+        : null;
+      const productSpace = spaceById.get(snapshot.product_space_id);
+      const intakeId = productSpace?.intake_id ?? null;
+      return {
+        pws_id: snapshot.pws_id,
+        product_space_id: snapshot.product_space_id,
+        intake_id: intakeId,
+        product_name: intakeId ? names.get(intakeId) ?? null : null,
+        version: snapshot.version,
+        ccr,
+        law_review: lawView,
+      };
+    }),
+  };
+}

@@ -1,0 +1,398 @@
+import type { Pool } from 'pg';
+
+import { AppError } from '../errors.js';
+import { verifyAgentKey } from './api_keys.js';
+import { parseBearer } from './staff_auth.js';
+
+const QUALITY_THRESHOLD_KEY = 'content.ai_quality_threshold';
+
+interface ContentRow {
+  content_id: string;
+  tenant_id: string;
+  product_space_id: string;
+  final_id: string;
+  goal: string;
+  platform: string;
+  slot_id: string | null;
+  country: string | null;
+  kind: string;
+  language: string;
+  body: string | null;
+  review_hits: unknown;
+  status: string;
+  reject_reason: string | null;
+  regenerate_count: number;
+  created_by: string | null;
+  created_at: Date;
+  updated_at: Date | null;
+  quality_score: number | null;
+  quality_issues: unknown;
+  discard_reason: string | null;
+  published_url: string | null;
+  platform_post_id: string | null;
+  published_at: Date | null;
+}
+
+const CONTENT_COLUMNS = `content_id, tenant_id, product_space_id, final_id, goal,
+  platform, slot_id, country, kind, language, body, review_hits, status,
+  reject_reason, regenerate_count, created_by, created_at, updated_at,
+  quality_score, quality_issues, discard_reason, published_url,
+  platform_post_id, published_at`;
+
+function iso(value: Date | string | null | undefined): string | null {
+  if (!value) return null;
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
+async function qualityThreshold(pool: Pool): Promise<number> {
+  const result = await pool.query<{ value: unknown }>(
+    'SELECT value FROM config_items WHERE key = $1',
+    [QUALITY_THRESHOLD_KEY],
+  );
+  if (!result.rows[0]) return 0.85;
+  const value = Number(result.rows[0].value as string | number);
+  return Number.isFinite(value) ? value : 0.85;
+}
+
+function contentView(row: ContentRow, threshold: number, includeBody: boolean) {
+  const view: Record<string, unknown> = {
+    content_id: row.content_id,
+    tenant_id: row.tenant_id,
+    product_space_id: row.product_space_id,
+    final_id: row.final_id,
+    goal: row.goal,
+    platform: row.platform,
+    slot_id: row.slot_id,
+    country: row.country,
+    kind: row.kind,
+    language: row.language,
+  };
+  if (includeBody) view.body = row.body;
+  Object.assign(view, {
+    review_hits: row.review_hits,
+    status: row.status,
+    reject_reason: row.reject_reason,
+    regenerate_count: row.regenerate_count,
+    created_at: iso(row.created_at),
+    discard_reason: row.discard_reason,
+    published_url: row.published_url,
+    platform_post_id: row.platform_post_id,
+    published_at: iso(row.published_at),
+    quality_score: row.quality_score,
+    quality_issues: row.quality_issues,
+    quality_threshold: threshold,
+    quality_advisory:
+      row.quality_score === null || row.quality_score === undefined
+        ? null
+        : row.quality_score < threshold,
+  });
+  return view;
+}
+
+export async function listReadyToPublish(pool: Pool) {
+  const threshold = await qualityThreshold(pool);
+  const rows = await pool.query<ContentRow>(
+    `SELECT ${CONTENT_COLUMNS} FROM content_products
+      WHERE status = 'ready_for_publish'
+      ORDER BY created_at ASC, content_id ASC`,
+  );
+  return rows.rows.map((row) => contentView(row, threshold, false));
+}
+
+export async function listNeedsAttention(pool: Pool) {
+  const threshold = await qualityThreshold(pool);
+  const rows = await pool.query<ContentRow>(
+    `SELECT ${CONTENT_COLUMNS} FROM content_products
+      WHERE status IN ('review', 'revising', 'rejected')
+      ORDER BY created_at ASC, content_id ASC`,
+  );
+  return rows.rows.map((row) => contentView(row, threshold, false));
+}
+
+export async function getContent(
+  pool: Pool,
+  contentId: string,
+  tenantId: string | null = null,
+) {
+  const params: unknown[] = [contentId];
+  let tenantClause = '';
+  if (tenantId !== null) {
+    params.push(tenantId);
+    tenantClause = ' AND tenant_id = $2';
+  }
+  const result = await pool.query<ContentRow>(
+    `SELECT ${CONTENT_COLUMNS} FROM content_products
+      WHERE content_id = $1${tenantClause}`,
+    params,
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  const threshold = await qualityThreshold(pool);
+  return { row, view: contentView(row, threshold, true) };
+}
+
+export async function listTenantContent(pool: Pool, tenantId: string) {
+  const threshold = await qualityThreshold(pool);
+  const rows = await pool.query<ContentRow>(
+    `SELECT ${CONTENT_COLUMNS} FROM content_products
+      WHERE tenant_id = $1 ORDER BY created_at DESC, content_id DESC`,
+    [tenantId],
+  );
+  return rows.rows.map((row) => contentView(row, threshold, false));
+}
+
+interface LanguageRow {
+  code: string;
+  name: string;
+  markets: unknown;
+  status: string;
+}
+
+export async function listLanguages(pool: Pool, includeArchived: boolean) {
+  const rows = await pool.query<LanguageRow>(
+    `SELECT code, name, markets, status FROM content_languages
+      ${includeArchived ? '' : "WHERE status = 'active'"}
+      ORDER BY code ASC`,
+  );
+  return rows.rows.map((row) => ({
+    code: row.code,
+    name: row.name,
+    markets: Array.isArray(row.markets) ? row.markets : [],
+    status: row.status,
+  }));
+}
+
+export async function eligibleLanguages(pool: Pool, finalId: string) {
+  const fcwResult = await pool.query<{
+    final_id: string; country: string | null; product_space_id: string;
+  }>('SELECT final_id, country, product_space_id FROM final_content_whitelists WHERE final_id = $1', [finalId]);
+  const fcw = fcwResult.rows[0];
+  if (!fcw) throw new AppError(404, `FCW ${finalId} not found`);
+  const psResult = await pool.query<{ target_languages: unknown }>(
+    'SELECT target_languages FROM product_spaces WHERE product_space_id = $1',
+    [fcw.product_space_id],
+  );
+  const psTarget = psResult.rows[0]?.target_languages ?? null;
+  const languages = await listLanguages(pool, false);
+  const fromCatalog = languages
+    .filter((lang) => {
+      const markets = lang.markets as string[];
+      if (!markets || markets.length === 0) return true;
+      return fcw.country !== null && markets.includes(fcw.country);
+    })
+    .map((lang) => lang.code);
+  let eligible = fromCatalog;
+  if (Array.isArray(psTarget) && psTarget.length > 0) {
+    const wanted = new Set(psTarget.map(String));
+    eligible = fromCatalog.filter((code) => wanted.has(code));
+  }
+  return {
+    final_id: finalId,
+    country: fcw.country,
+    ps_target_languages: psTarget,
+    eligible,
+  };
+}
+
+export async function listVideoSegments(pool: Pool, contentId: string) {
+  const rows = await pool.query<{
+    segment_id: string; content_id: string; seq: number; start_ms: number | null;
+    end_ms: number | null; type: string; source_leaf: string | null; text: string;
+    created_by: string | null; created_at: Date; updated_by: string | null; updated_at: Date | null;
+  }>(
+    `SELECT segment_id, content_id, seq, start_ms, end_ms, type, source_leaf,
+            text, created_by, created_at, updated_by, updated_at
+       FROM video_segments WHERE content_id = $1
+      ORDER BY seq ASC, segment_id ASC`,
+    [contentId],
+  );
+  return rows.rows.map((row) => ({
+    segment_id: row.segment_id,
+    content_id: row.content_id,
+    seq: row.seq,
+    start_ms: row.start_ms,
+    end_ms: row.end_ms,
+    type: row.type,
+    source_leaf: row.source_leaf,
+    text: row.text,
+    created_by: row.created_by,
+    created_at: iso(row.created_at),
+    updated_by: row.updated_by,
+    updated_at: iso(row.updated_at),
+  }));
+}
+
+export async function listVideoObjects(pool: Pool, contentId: string) {
+  const rows = await pool.query<{
+    object_id: string; content_id: string; bucket: string; object_key: string;
+    size_bytes: number | null; content_type: string | null; source: string;
+    created_by: string | null; created_at: Date;
+  }>(
+    `SELECT object_id, content_id, bucket, object_key, size_bytes,
+            content_type, source, created_by, created_at
+       FROM video_objects WHERE content_id = $1
+      ORDER BY created_at ASC, object_id ASC`,
+    [contentId],
+  );
+  return rows.rows.map((row) => ({
+    object_id: row.object_id,
+    content_id: row.content_id,
+    bucket: row.bucket,
+    object_key: row.object_key,
+    size_bytes: row.size_bytes,
+    content_type: row.content_type,
+    source: row.source,
+    created_by: row.created_by,
+    created_at: iso(row.created_at),
+  }));
+}
+
+interface VideoTaskRow {
+  task_id: string; content_id: string; final_id: string; tenant_id: string;
+  provider: string; model_code: string; mode: string; prompt: string;
+  seconds: number; size: string; aspect_ratio: string; status: string;
+  vendor_video_id: string | null; vendor_task_id: string | null; url: string | null;
+  error: string | null; polls: number; created_by: string | null; created_at: Date;
+  approved_by: string | null; approved_at: Date | null; last_polled_at: Date | null;
+  finished_at: Date | null;
+}
+
+function videoTaskView(row: VideoTaskRow) {
+  return {
+    task_id: row.task_id,
+    content_id: row.content_id,
+    final_id: row.final_id,
+    tenant_id: row.tenant_id,
+    provider: row.provider,
+    model_code: row.model_code,
+    mode: row.mode,
+    prompt: row.prompt,
+    seconds: row.seconds,
+    size: row.size,
+    aspect_ratio: row.aspect_ratio,
+    status: row.status,
+    vendor_video_id: row.vendor_video_id,
+    vendor_task_id: row.vendor_task_id,
+    url: row.url,
+    error: row.error,
+    polls: row.polls,
+    created_by: row.created_by,
+    created_at: iso(row.created_at),
+    approved_by: row.approved_by,
+    approved_at: iso(row.approved_at),
+    last_polled_at: iso(row.last_polled_at),
+    finished_at: iso(row.finished_at),
+  };
+}
+
+const VIDEO_TASK_COLUMNS = `task_id, content_id, final_id, tenant_id, provider,
+  model_code, mode, prompt, seconds, size, aspect_ratio, status,
+  vendor_video_id, vendor_task_id, url, error, polls, created_by, created_at,
+  approved_by, approved_at, last_polled_at, finished_at`;
+
+export async function listVideoTasks(
+  pool: Pool,
+  filters: { content_id: string | null; status: string | null; limit: number },
+) {
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (filters.content_id) {
+    params.push(filters.content_id);
+    where.push(`content_id = $${params.length}`);
+  }
+  if (filters.status) {
+    params.push(filters.status);
+    where.push(`status = $${params.length}`);
+  }
+  params.push(Math.max(1, Math.min(filters.limit, 500)));
+  const rows = await pool.query<VideoTaskRow>(
+    `SELECT ${VIDEO_TASK_COLUMNS} FROM video_generation_tasks
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      ORDER BY created_at DESC
+      LIMIT $${params.length}`,
+    params,
+  );
+  return rows.rows.map(videoTaskView);
+}
+
+export async function getVideoTask(pool: Pool, taskId: string) {
+  const result = await pool.query<VideoTaskRow>(
+    `SELECT ${VIDEO_TASK_COLUMNS} FROM video_generation_tasks WHERE task_id = $1`,
+    [taskId],
+  );
+  const row = result.rows[0];
+  return row ? videoTaskView(row) : null;
+}
+
+
+export async function requireContentMachineKey(pool: Pool, authorization: string | undefined) {
+  const token = parseBearer(authorization ?? null);
+  const key = token ? await verifyAgentKey(pool, token) : null;
+  if (!key) throw new AppError(401, 'invalid or revoked agent API key');
+  return key;
+}
+
+interface LegacyContentCandidateRow {
+  candidate_id: string;
+  product_id: string;
+  channel: string;
+  content_type: string;
+  body: unknown;
+  evidence_refs: unknown;
+  status: string;
+  final_body: unknown;
+  review_note: string | null;
+  reviewed_by: string | null;
+  reviewed_at: Date | null;
+  created_at: Date | null;
+}
+
+const LEGACY_CANDIDATE_COLUMNS = `candidate_id, product_id, channel, content_type, body,
+  evidence_refs, status, final_body, review_note, reviewed_by, reviewed_at, created_at`;
+
+function legacyCandidateView(row: LegacyContentCandidateRow) {
+  return {
+    candidate_id: row.candidate_id,
+    product_id: row.product_id,
+    channel: row.channel,
+    content_type: row.content_type,
+    body: row.body,
+    evidence_refs: Array.isArray(row.evidence_refs) ? row.evidence_refs : [],
+    status: row.status,
+    final_body: row.final_body,
+    review_note: row.review_note,
+    reviewed_by: row.reviewed_by,
+    reviewed_at: iso(row.reviewed_at),
+    created_at: iso(row.created_at),
+  };
+}
+
+export async function listLegacyContentCandidates(pool: Pool, query: Record<string, unknown>) {
+  const where: string[] = [];
+  const params: unknown[] = [];
+  for (const key of ['status', 'product_id', 'channel'] as const) {
+    const raw = query[key];
+    if (raw !== undefined) {
+      if (typeof raw !== 'string') throw new AppError(422, `${key}: invalid value`);
+      params.push(raw);
+      where.push(`${key} = $${params.length}`);
+    }
+  }
+  const rows = await pool.query<LegacyContentCandidateRow>(
+    `SELECT ${LEGACY_CANDIDATE_COLUMNS} FROM content_candidates
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      ORDER BY created_at DESC`,
+    params,
+  );
+  return { candidates: rows.rows.map(legacyCandidateView) };
+}
+
+export async function getLegacyContentCandidate(pool: Pool, candidateId: string) {
+  const result = await pool.query<LegacyContentCandidateRow>(
+    `SELECT ${LEGACY_CANDIDATE_COLUMNS} FROM content_candidates WHERE candidate_id = $1`,
+    [candidateId],
+  );
+  const row = result.rows[0];
+  if (!row) throw new AppError(404, 'content candidate not found');
+  return legacyCandidateView(row);
+}

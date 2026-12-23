@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 
 import { createDb } from './db.js';
+import { loadConfig } from './config.js';
 import {
   issueAgentKey,
   listAgentKeys,
@@ -11,10 +12,12 @@ import {
   toAgentKeyView,
 } from './core/api_keys.js';
 import {
+  isClientToken,
   issueClientKey,
   listClientKeys,
   revokeClientKey,
   toClientKeyView,
+  verifyClientKey,
 } from './core/client_auth.js';
 import { AppError } from './errors.js';
 import {
@@ -147,9 +150,17 @@ import {
 } from './core/pws_read.js';
 import { getImportJob, listImportJobs } from './core/imports.js';
 import { sweepDueOpsTodos } from './core/ops_tasks.js';
-import { listAtomCandidates, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
+import { buildAgentCard } from './core/a2a_card.js';
+import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, requireContentMachineKey } from './core/content_read.js';
+import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
+import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
+import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
+import { getCurrentFieldPool, getPwsReadiness, listPlatformAdapterCandidates } from './core/product_read.js';
+import { listReviewWorkbenchCandidates } from './core/workbench_read.js';
+import { getCustomerEffectAnalytics } from './core/effects_analytics.js';
 import {
   getCcrDetail,
+  getComplianceOverview,
   listAdminWordlist,
   listCcrHistory,
   listCustomerWordlist,
@@ -229,6 +240,7 @@ export interface BuildAppOptions {
   redis?: { ping(): Promise<string> } | null;
   configCache?: ConfigCache;
   configPublisher?: ConfigPublisher | null;
+  publicBaseUrl?: string;
 }
 
 const actorSchema = z.object({
@@ -608,6 +620,52 @@ async function staffActorFromRequest(
   const staff = await verifyStaffKey(pool, token);
   if (!staff) throw new AppError(401, 'invalid or revoked staff access token');
   return { actor: { id: staff.staffId, roles: staff.roles }, via: 'staff_token' };
+}
+
+const NO_DUAL_CREDENTIAL = 'valid client or staff access token required (self-declared actor is not identity)';
+
+async function resolveClientOrStaffCaller(
+  request: FastifyRequest,
+  pool: Pool,
+): Promise<{ actor: Actor; tenantId: string | null }> {
+  const token = parseBearer(request.headers.authorization);
+  const query = request.query as Record<string, unknown>;
+  if (isClientToken(token)) {
+    const tenantParam = typeof query.tenant_id === 'string' ? query.tenant_id : undefined;
+    const row = await verifyClientKey(pool, token, tenantParam);
+    if (!row) throw new AppError(401, NO_DUAL_CREDENTIAL);
+    return { actor: row.actor as Actor, tenantId: row.tenantId };
+  }
+  if (isStaffToken(token)) {
+    const staff = await verifyStaffKey(pool, token);
+    if (!staff) throw new AppError(401, NO_DUAL_CREDENTIAL);
+    const actor = { id: staff.staffId, roles: staff.roles };
+    if (!actor.roles.includes('operations') && !actor.roles.includes('platform_admin')) {
+      throw new AppError(403, 'requires one of roles: operations, platform_admin');
+    }
+    return { actor, tenantId: null };
+  }
+  throw new AppError(401, NO_DUAL_CREDENTIAL);
+}
+
+const NO_CLIENT_CREDENTIAL = 'valid client access token required (self-declared actor is not identity)';
+const NO_CLIENT_CREDENTIAL_TENANT = 'valid client access token for this tenant required (self-declared actor is not identity)';
+
+async function resolveClientIdentity(request: FastifyRequest, pool: Pool): Promise<Actor> {
+  const token = parseBearer(request.headers.authorization);
+  const row = await verifyClientKey(pool, token, null);
+  if (!row) throw new AppError(401, NO_CLIENT_CREDENTIAL);
+  return row.actor as Actor;
+}
+
+async function resolveClientTenant(request: FastifyRequest, pool: Pool): Promise<Actor> {
+  const query = request.query as Record<string, unknown>;
+  const tenantId = typeof query.tenant_id === 'string' ? query.tenant_id : '';
+  if (!tenantId) throw new AppError(422, 'tenant_id is required');
+  const token = parseBearer(request.headers.authorization);
+  const row = await verifyClientKey(pool, token, tenantId);
+  if (!row) throw new AppError(401, NO_CLIENT_CREDENTIAL_TENANT);
+  return row.actor as Actor;
 }
 
 async function resolveReadActor(
@@ -2046,8 +2104,23 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     return getSkillRun(options.pool, runId);
   });
 
+  app.get('/api/review-workbench/candidates', async (request) => {
+    const query = request.query as Record<string, unknown>;
+    const actorId = typeof query.actor_id === 'string' ? query.actor_id : '';
+    if (!actorId) throw new AppError(422, 'actor_id is required');
+    const roles = parseRolesParam(query.roles);
+    if (!['platform_admin', 'operations', 'product_reviewer'].some((role) => roles.includes(role))) {
+      throw new AppError(403, 'requires one of roles: operations, product_reviewer');
+    }
+    return listReviewWorkbenchCandidates(options.pool, query);
+  });
+
   app.get('/api/skill-candidates', async (request) => {
     return listSkillCandidates(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/compliance/overview', async (request) => {
+    return getComplianceOverview(options.pool, request.query as Record<string, unknown>);
   });
 
   app.get('/api/compliance/ccr-history', async (request) => {
@@ -2109,6 +2182,108 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       request.query as Record<string, unknown>,
     );
     reply.code(200).headers(result.headers).type(result.contentType).send(result.body);
+  });
+
+  app.get('/api/fcw', async (request) => {
+    const query = request.query as Record<string, unknown>;
+    const tenantId = typeof query.tenant_id === 'string' ? query.tenant_id : '';
+    if (!tenantId) throw new AppError(422, 'tenant_id is required');
+    return listTenantFcw(options.pool, tenantId);
+  });
+
+  app.get('/api/fcw/assembly-tasks/:task_id', async (request) => {
+    const { task_id: taskId } = request.params as { task_id: string };
+    const task = await getAssemblyTask(options.pool, taskId);
+    if (!task) throw new AppError(404, `task not found: ${taskId}`);
+    return task;
+  });
+
+  app.get('/api/fcw/:final_id', async (request) => {
+    const { final_id: finalId } = request.params as { final_id: string };
+    const fcw = await getFcw(options.pool, finalId);
+    if (!fcw) throw new AppError(404, `FCW not found: ${finalId}`);
+    return fcwView(fcw);
+  });
+
+  app.get('/api/fcw/:final_id/material.json', async (request, reply) => {
+    const { final_id: finalId } = request.params as { final_id: string };
+    const fcw = await getFcw(options.pool, finalId);
+    if (!fcw) throw new AppError(404, `FCW not found: ${finalId}`);
+    const pack = await buildFcwMaterialPack(options.pool, fcw);
+    reply.header('Content-Disposition', `attachment; filename="fcw-material-${finalId}.json"`);
+    return pack;
+  });
+
+  app.get('/api/product-spaces/:product_space_id/fcw', async (request) => {
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    return listFcwByProductSpace(options.pool, productSpaceId);
+  });
+
+  app.get('/api/admin/fcw', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const query = request.query as Record<string, unknown>;
+    const tenantId = query.tenant_id === undefined ? null : typeof query.tenant_id === 'string' ? query.tenant_id : '';
+    if (tenantId === '') throw new AppError(422, 'tenant_id: must not be empty');
+    let limit = 50;
+    if (query.limit !== undefined) {
+      const text = String(query.limit);
+      if (!/^-?\d+$/.test(text)) throw new AppError(422, 'limit: must be an integer');
+      limit = Number(text);
+      if (limit < 1) throw new AppError(422, 'limit: must be >= 1');
+      if (limit > 200) throw new AppError(422, 'limit: must be <= 200');
+    }
+    let offset = 0;
+    if (query.offset !== undefined) {
+      const text = String(query.offset);
+      if (!/^-?\d+$/.test(text)) throw new AppError(422, 'offset: must be an integer');
+      offset = Number(text);
+      if (offset < 0) throw new AppError(422, 'offset: must be >= 0');
+    }
+    return listFcwAdmin(options.pool, { tenant_id: tenantId, limit, offset });
+  });
+
+  app.get('/api/admin/fcw/:final_id/material', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const { final_id: finalId } = request.params as { final_id: string };
+    const fcw = await getFcw(options.pool, finalId);
+    if (!fcw) throw new AppError(404, `FCW not found: ${finalId}`);
+    return buildFcwMaterialPack(options.pool, fcw);
+  });
+
+  app.get('/api/product-spaces/:product_space_id/field-pools/current', async (request) => {
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    return getCurrentFieldPool(options.pool, productSpaceId);
+  });
+
+  app.get('/api/product-spaces/:product_space_id/pws/readiness', async (request) => {
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    return getPwsReadiness(options.pool, productSpaceId);
+  });
+
+  app.get('/api/admin/platform-adapter/candidates', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    return listPlatformAdapterCandidates(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/atom-clusters/:cluster_id/members', async (request) => {
+    const { cluster_id: clusterId } = request.params as { cluster_id: string };
+    return listAtomClusterMembers(options.pool, clusterId);
+  });
+
+  app.get('/api/effects/analytics', async (request) => {
+    await resolveClientTenant(request, options.pool);
+    return getCustomerEffectAnalytics(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/v1/content', async (request) => {
+    await requireContentMachineKey(options.pool, request.headers.authorization);
+    return listLegacyContentCandidates(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/v1/content/:candidate_id', async (request) => {
+    await requireContentMachineKey(options.pool, request.headers.authorization);
+    const { candidate_id: candidateId } = request.params as { candidate_id: string };
+    return getLegacyContentCandidate(options.pool, candidateId);
   });
 
   app.get('/api/product-spaces/:product_space_id/pws', async (request) => {
@@ -2178,6 +2353,157 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   app.get('/api/admin/g2-candidates', async (request) => {
     await resolveDictViewActor(request);
     return listG2Candidates(options.pool, request.query as Record<string, unknown>);
+  });
+
+  for (const cardPath of ['/api/a2a/agent-card', '/.well-known/agent-card.json', '/.well-known/agent.json']) {
+    app.get(cardPath, async (_request, reply) => {
+      reply.header('Cache-Control', 'public, max-age=300');
+      return buildAgentCard(options.publicBaseUrl ?? loadConfig().publicBaseUrl);
+    });
+  }
+
+  app.get('/api/intakes', async (request) => {
+    const caller = await resolveClientOrStaffCaller(request, options.pool);
+    const query = request.query as Record<string, unknown>;
+    const tenantId = typeof query.tenant_id === 'string' ? query.tenant_id : '';
+    if (!tenantId) throw new AppError(422, 'tenant_id is required');
+    const limit = parseIntQuery(query.limit, 'limit', 20, 1, 100);
+    const offset = parseIntQuery(query.offset, 'offset', 0, 0);
+    return listIntakes(options.pool, tenantId, limit, offset);
+  });
+
+  app.get('/api/intakes/overview', async (request) => {
+    await resolveClientOrStaffCaller(request, options.pool);
+    const query = request.query as Record<string, unknown>;
+    const tenantId = typeof query.tenant_id === 'string' ? query.tenant_id : '';
+    if (!tenantId) throw new AppError(422, 'tenant_id is required');
+    return overviewIntakes(options.pool, tenantId);
+  });
+
+  app.get('/api/intakes/ops-queue', async (request) => {
+    const query = request.query as Record<string, unknown>;
+    const declaredId = typeof query.actor_id === 'string' ? query.actor_id : '';
+    if (!declaredId) throw new AppError(422, 'actor_id is required');
+    const roles = parseRolesParam(query.roles);
+    if (!roles.includes('operations') && !roles.includes('platform_admin')) {
+      throw new AppError(403, 'requires one of roles: operations, platform_admin');
+    }
+    const status = typeof query.status === 'string' && query.status ? query.status : null;
+    const limit = parseIntQuery(query.limit, 'limit', 20, 1, 100);
+    const offset = parseIntQuery(query.offset, 'offset', 0, 0);
+    return listOpsIntakes(options.pool, status, limit, offset);
+  });
+
+  app.get('/api/intakes/:intake_id', async (request) => {
+    const caller = await resolveClientOrStaffCaller(request, options.pool);
+    const { intake_id: intakeId } = request.params as { intake_id: string };
+    const row = await getIntake(options.pool, intakeId);
+    if (!row) throw new AppError(404, 'intake not found');
+    if (caller.tenantId !== null && row.tenant_id !== caller.tenantId) {
+      throw new AppError(404, 'intake not found');
+    }
+    return { intake_id: row.intake_id, tenant_id: row.tenant_id, status: row.status, profile: row.profile, category_pending_id: row.category_pending_id };
+  });
+
+  app.get('/api/intakes/:intake_id/allowed-events', async (request) => {
+    const caller = await resolveClientOrStaffCaller(request, options.pool);
+    const { intake_id: intakeId } = request.params as { intake_id: string };
+    const row = await getIntake(options.pool, intakeId);
+    if (!row) throw new AppError(404, 'intake not found');
+    if (caller.tenantId !== null && row.tenant_id !== caller.tenantId) {
+      throw new AppError(404, 'intake not found');
+    }
+    return { status: row.status, allowed_events: allowedIntakeEvents(row.status) };
+  });
+
+  app.get('/api/intakes/:intake_id/product-space', async (request) => {
+    const caller = await resolveClientOrStaffCaller(request, options.pool);
+    const { intake_id: intakeId } = request.params as { intake_id: string };
+    const space = await getIntakeProductSpace(options.pool, intakeId);
+    if (!space) throw new AppError(404, 'product space not created yet');
+    if (caller.tenantId !== null && space.tenant_id !== caller.tenantId) {
+      throw new AppError(404, 'intake not found');
+    }
+    return space;
+  });
+
+  app.get('/api/admin/content/ready-to-publish', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    return listReadyToPublish(options.pool);
+  });
+
+  app.get('/api/admin/content/needs-attention', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    return listNeedsAttention(options.pool);
+  });
+
+  app.get('/api/admin/content/:content_id', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const { content_id: contentId } = request.params as { content_id: string };
+    const found = await getContent(options.pool, contentId);
+    if (!found) throw new AppError(404, `content not found: ${contentId}`);
+    return found.view;
+  });
+
+  app.get('/api/admin/content/:content_id/video-segments', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const { content_id: contentId } = request.params as { content_id: string };
+    const found = await getContent(options.pool, contentId);
+    if (!found) throw new AppError(404, `content not found: ${contentId}`);
+    return listVideoSegments(options.pool, contentId);
+  });
+
+  app.get('/api/admin/content/:content_id/video-objects', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const { content_id: contentId } = request.params as { content_id: string };
+    const found = await getContent(options.pool, contentId);
+    if (!found) throw new AppError(404, `content not found: ${contentId}`);
+    return listVideoObjects(options.pool, contentId);
+  });
+
+  app.get('/api/admin/video-generation-tasks', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const query = request.query as Record<string, unknown>;
+    const contentId = typeof query.content_id === 'string' && query.content_id ? query.content_id : null;
+    const status = typeof query.status === 'string' && query.status ? query.status : null;
+    const limit = parseIntQuery(query.limit, 'limit', 100, 1, 500);
+    return listVideoTasks(options.pool, { content_id: contentId, status, limit });
+  });
+
+  app.get('/api/admin/video-generation-tasks/:task_id', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const { task_id: taskId } = request.params as { task_id: string };
+    const task = await getVideoTask(options.pool, taskId);
+    if (!task) throw new AppError(404, `video task not found: ${taskId}`);
+    return task;
+  });
+
+  app.get('/api/content/eligible-languages', async (request) => {
+    await resolveOperationsOnlyViewActor(request);
+    const query = request.query as Record<string, unknown>;
+    const finalId = typeof query.final_id === 'string' ? query.final_id : '';
+    if (!finalId) throw new AppError(422, 'final_id is required');
+    return eligibleLanguages(options.pool, finalId);
+  });
+
+  app.get('/api/content/languages', async (request) => {
+    await resolveClientIdentity(request, options.pool);
+    return listLanguages(options.pool, false);
+  });
+
+  app.get('/api/content', async (request) => {
+    await resolveClientTenant(request, options.pool);
+    const query = request.query as Record<string, unknown>;
+    return listTenantContent(options.pool, String(query.tenant_id));
+  });
+
+  app.get('/api/content/:content_id', async (request) => {
+    await resolveClientTenant(request, options.pool);
+    const query = request.query as Record<string, unknown>;
+    const { content_id: contentId } = request.params as { content_id: string };
+    const found = await getContent(options.pool, contentId, String(query.tenant_id));
+    if (!found) throw new AppError(404, 'content not found');
+    return found.view;
   });
 
   app.get('/api/admin/agent-keys', async (request) => {

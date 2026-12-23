@@ -86,7 +86,11 @@ export async function listAtomCandidates(
       conflictsByCandidate.set(conflict.candidate_id, list);
     }
   }
-  return rows.rows.map((row) => ({
+  return rows.rows.map((row) => candidateView(row, conflictsByCandidate.get(row.candidate_id) ?? []));
+}
+
+function candidateView(row: CandidateRow, conflicts: ConflictRow[]) {
+  return {
     candidate_id: row.candidate_id,
     batch_id: row.batch_id,
     product_space_id: row.product_space_id,
@@ -108,14 +112,51 @@ export async function listAtomCandidates(
     status: row.status,
     reject_reason: row.reject_reason,
     approved_atom_id: row.approved_atom_id,
-    conflicts: (conflictsByCandidate.get(row.candidate_id) ?? []).map((conflict) => ({
+    conflicts: conflicts.map((conflict) => ({
       conflict_id: conflict.conflict_id,
       candidate_id: conflict.candidate_id,
       type: conflict.type,
       status: conflict.status,
       resolved_at: iso(conflict.resolved_at),
     })),
-  }));
+  };
+}
+
+export async function listAtomClusterMembers(pool: Pool, clusterId: string) {
+  const rows = await pool.query<CandidateRow>(
+    `SELECT ${CANDIDATE_COLUMNS} FROM atom_candidates
+      WHERE cluster_id = $1
+      ORDER BY candidate_id`,
+    [clusterId],
+  );
+  const ids = rows.rows.map((row) => row.candidate_id);
+  const conflictsByCandidate = new Map<string, ConflictRow[]>();
+  if (ids.length > 0) {
+    const conflicts = await pool.query<ConflictRow>(
+      `SELECT conflict_id, candidate_id, type, status, resolved_at
+         FROM atom_conflicts WHERE candidate_id = ANY($1)`,
+      [ids],
+    );
+    for (const conflict of conflicts.rows) {
+      const list = conflictsByCandidate.get(conflict.candidate_id) ?? [];
+      list.push(conflict);
+      conflictsByCandidate.set(conflict.candidate_id, list);
+    }
+  }
+  let recommended: CandidateRow | null = null;
+  let bestKey = -Infinity;
+  for (const row of rows.rows) {
+    const affinity = row.affinity === null ? -1 : Number(row.affinity);
+    if (recommended === null || affinity > bestKey) {
+      recommended = row;
+      bestKey = affinity;
+    }
+  }
+  return {
+    cluster_id: clusterId,
+    recommended_keeper_id: recommended ? recommended.candidate_id : null,
+    members: rows.rows.map((row) => candidateView(row, conflictsByCandidate.get(row.candidate_id) ?? [])),
+  };
 }
 
 interface AtomRow {
