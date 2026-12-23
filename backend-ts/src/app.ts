@@ -175,6 +175,7 @@ import {
 } from './core/atom_actions.js';
 import { approveAdapterCandidate, rejectAdapterCandidate } from './core/adapter_actions.js';
 import { decideLawReview } from './core/law_actions.js';
+import { archivePwc, gatePwc, markPwcHot } from './core/pwc_actions.js';
 import { decideFieldPoolGate, getCurrentFieldPool, getPwsReadiness, listPlatformAdapterCandidates, promoteG2Candidate, restoreFieldPoolDimension } from './core/product_read.js';
 import { listReviewWorkbenchCandidates } from './core/workbench_read.js';
 import { getCustomerEffectAnalytics } from './core/effects_analytics.js';
@@ -2512,6 +2513,31 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     return decideLawReview(options.pool, lawReviewId, {
       approved: body.approved, conclusion: body.conclusion, actor,
     }, via);
+  });
+
+  app.post('/api/pwcs/:pwc_id/gate', async (request) => {
+    const body = parseInput(z.object({
+      decision: z.enum(['approve', 'reject']),
+      reason: z.string().nullable().optional(),
+      actor: actorSchema,
+    }), request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { pwc_id: pwcId } = request.params as { pwc_id: string };
+    return gatePwc(options.pool, pwcId, body.decision, body.reason, actor, via);
+  });
+
+  app.post('/api/pwcs/:pwc_id/hot', async (request) => {
+    const body = parseInput(z.object({ is_hot: z.boolean(), actor: actorSchema }), request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { pwc_id: pwcId } = request.params as { pwc_id: string };
+    return markPwcHot(options.pool, pwcId, body.is_hot, actor, via);
+  });
+
+  app.post('/api/pwcs/:pwc_id/archive', async (request) => {
+    const body = parseInput(z.object({ actor: actorSchema }), request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { pwc_id: pwcId } = request.params as { pwc_id: string };
+    return archivePwc(options.pool, pwcId, actor, via);
   });
 
   app.get('/api/pws/:pws_id/law-reviews', async (request) => {
