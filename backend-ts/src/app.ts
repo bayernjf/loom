@@ -188,7 +188,21 @@ import {
   listPwsLawReviews,
   listPwsVersions,
 } from './core/pws_read.js';
-import { getImportJob, listImportJobs } from './core/imports.js';
+import {
+  createImportJob,
+  failImportJob,
+  getImportJob,
+  listImportJobs,
+  processImportJob,
+} from './core/imports.js';
+import {
+  CsvValidationError,
+  EffectValidationError,
+  ingestCustomerBackfill,
+  ingestCustomerBackfillExcel,
+  ingestCustomerBackfillUpload,
+  ingestEffects,
+} from './core/effects_ingest.js';
 import { sweepDueOpsTodos } from './core/ops_tasks.js';
 import {
   acquireLeaderLease,
@@ -318,6 +332,8 @@ export interface BuildAppOptions {
   videoUploadMaxBytes?: number;
   s3Bucket?: string;
   mcpEnabled?: boolean;
+  backfillUploadMaxRows?: number;
+  importWorkerEnabled?: boolean;
 }
 
 const actorSchema = z.object({
@@ -353,6 +369,75 @@ const contentBaseConstraintsSchema = z.object({
     .nullable()
     .optional(),
 });
+
+const effectRecordSchema = z.object({
+  content_id: z.string().min(1),
+  platform_post_id: z.string().min(1),
+  captured_at: z.string().min(1),
+  metrics: z.record(z.string(), z.unknown()).nullable().optional(),
+});
+
+const effectBatchSchema = z.object({
+  source: z.string().min(1),
+  records: z.array(effectRecordSchema).min(1),
+});
+
+const customerEffectBatchSchema = z.object({
+  tenant_id: z.string().min(1),
+  records: z.array(effectRecordSchema).min(1),
+  actor: actorSchema,
+});
+
+const customerBackfillUploadSchema = z.object({
+  tenant_id: z.string().min(1),
+  content_id: z.string().min(1),
+  csv: z.string().min(1),
+  filename: z.string().nullable().optional(),
+  actor: actorSchema,
+});
+
+const customerBackfillExcelSchema = z.object({
+  tenant_id: z.string().min(1),
+  content_id: z.string().min(1),
+  content_base64: z.string().min(1),
+  filename: z.string().nullable().optional(),
+  actor: actorSchema,
+});
+
+const customerBackfillJobSchema = z
+  .object({
+    tenant_id: z.string().min(1),
+    content_id: z.string().min(1),
+    format: z.enum(['csv', 'xlsx']).default('csv'),
+    csv: z.string().nullable().optional(),
+    content_base64: z.string().nullable().optional(),
+    filename: z.string().nullable().optional(),
+    actor: actorSchema,
+  })
+  .superRefine((value, ctx) => {
+    if (value.format === 'csv' && !(value.csv ?? '').trim()) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['csv'],
+        message: 'csv is required when format is csv',
+      });
+    }
+    if (value.format === 'xlsx' && !(value.content_base64 ?? '').trim()) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['content_base64'],
+        message: 'content_base64 is required when format is xlsx',
+      });
+    }
+  });
+
+function throwEffectValidation(error: EffectValidationError): never {
+  throw new AppError(422, {
+    index: error.index,
+    field: error.field,
+    message: error.message,
+  });
+}
 
 const adapterPreviewSchema = z.object({
   pws_snapshot_id: z.string(),
@@ -1018,6 +1103,9 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   const videoUploadMaxBytes = options.videoUploadMaxBytes ?? baseConfig.videoUploadMaxBytes;
   const s3Bucket = options.s3Bucket ?? baseConfig.s3Bucket;
   const mcpEnabled = options.mcpEnabled ?? baseConfig.mcpEnabled;
+  const backfillUploadMaxRows =
+    options.backfillUploadMaxRows ?? baseConfig.backfillUploadMaxRows;
+  const importWorkerEnabled = options.importWorkerEnabled ?? baseConfig.importWorkerEnabled;
   const slaFlags: SlaJobFlags = {
     discardPurgeEnabled:
       options.slaJobs?.discardPurgeEnabled ?? baseConfig.discardPurgeEnabled,
@@ -2931,6 +3019,102 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const body = parseInput(actorOnlySchema, request.body);
     const { entry_id: entryId } = request.params as { entry_id: string };
     return archiveAdminWordlist(options.pool, entryId, body.actor);
+  });
+
+  app.post('/api/effect-callback', async (request) => {
+    const token = parseBearer(request.headers.authorization ?? null);
+    const key = token ? await verifyAgentKey(options.pool, token) : null;
+    if (!key) throw new AppError(401, 'invalid or revoked agent API key');
+    const body = parseInput(effectBatchSchema, request.body);
+    try {
+      return await ingestEffects(options.pool, {
+        source: body.source,
+        records: body.records,
+        keyId: key.keyId,
+        receivedBy: key.keyId,
+        actorId: key.keyId,
+        via: 'agent_key',
+      });
+    } catch (error) {
+      if (error instanceof EffectValidationError) throwEffectValidation(error);
+      throw error;
+    }
+  });
+
+  app.post('/api/effects/backfill', async (request) => {
+    const caller = await resolveClientOrStaffCaller(request, options.pool);
+    const body = parseInput(customerEffectBatchSchema, request.body);
+    if (caller.tenantId !== null && body.tenant_id !== caller.tenantId) {
+      throw new AppError(401, NO_CLIENT_CREDENTIAL_TENANT);
+    }
+    try {
+      return await ingestCustomerBackfill(options.pool, body, {
+        actor: caller.actor,
+        via: caller.via,
+      });
+    } catch (error) {
+      if (error instanceof EffectValidationError) throwEffectValidation(error);
+      throw error;
+    }
+  });
+
+  app.post('/api/effects/backfill/upload', async (request) => {
+    const caller = await resolveClientOrStaffCaller(request, options.pool);
+    const body = parseInput(customerBackfillUploadSchema, request.body);
+    if (caller.tenantId !== null && body.tenant_id !== caller.tenantId) {
+      throw new AppError(401, NO_CLIENT_CREDENTIAL_TENANT);
+    }
+    try {
+      return await ingestCustomerBackfillUpload(
+        options.pool,
+        body,
+        backfillUploadMaxRows,
+        { actor: caller.actor, via: caller.via },
+      );
+    } catch (error) {
+      if (error instanceof CsvValidationError) {
+        throw new AppError(422, { message: 'CSV validation failed', errors: error.errors });
+      }
+      if (error instanceof EffectValidationError) throwEffectValidation(error);
+      throw error;
+    }
+  });
+
+  app.post('/api/effects/backfill/upload-excel', async (request) => {
+    const caller = await resolveClientOrStaffCaller(request, options.pool);
+    const body = parseInput(customerBackfillExcelSchema, request.body);
+    if (caller.tenantId !== null && body.tenant_id !== caller.tenantId) {
+      throw new AppError(401, NO_CLIENT_CREDENTIAL_TENANT);
+    }
+    try {
+      return await ingestCustomerBackfillExcel(
+        options.pool,
+        body,
+        backfillUploadMaxRows,
+        { actor: caller.actor, via: caller.via },
+      );
+    } catch (error) {
+      if (error instanceof CsvValidationError) {
+        throw new AppError(422, { message: 'Excel validation failed', errors: error.errors });
+      }
+      if (error instanceof EffectValidationError) throwEffectValidation(error);
+      throw error;
+    }
+  });
+
+  app.post('/api/effects/backfill/jobs', async (request, reply) => {
+    const body = parseInput(customerBackfillJobSchema, request.body);
+    const job = await createImportJob(options.pool, body, {
+      actor: body.actor,
+      via: 'declared',
+    });
+    if (importWorkerEnabled) {
+      await failImportJob(options.pool, job.job_id, 'enqueue failed: stream backend unavailable');
+      throw new AppError(503, 'import queue unavailable; job marked failed');
+    }
+    const processed = await processImportJob(options.pool, job.job_id, backfillUploadMaxRows);
+    reply.code(201);
+    return processed;
   });
 
   app.get('/api/effects/backfill/jobs', async (request) => {

@@ -30,6 +30,8 @@ export interface AppConfig {
   pcpWeeklyScanEnabled: boolean;
   pcpAiRecalcEnabled: boolean;
   videoRealEnabled: boolean;
+  backfillUploadMaxRows: number;
+  importWorkerEnabled: boolean;
   modelHub: ModelHubSsoConfig;
 }
 
@@ -77,6 +79,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     ),
     videoRealEnabled: ['1', 'true', 'yes', 'on'].includes(
       (env.LOOM_VIDEO_REAL_ENABLED ?? '').trim().toLowerCase(),
+    ),
+    backfillUploadMaxRows: Number(env.LOOM_BACKFILL_UPLOAD_MAX_ROWS ?? 10000),
+    importWorkerEnabled: ['1', 'true', 'yes', 'on'].includes(
+      (env.LOOM_IMPORT_WORKER_ENABLED ?? '').trim().toLowerCase(),
     ),
     modelHub: {
       enabled: ['1', 'true', 'yes', 'on'].includes(
