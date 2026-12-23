@@ -4,6 +4,7 @@ import { AppError } from '../errors.js';
 import { verifyAgentKey } from './api_keys.js';
 import { parseBearer } from './staff_auth.js';
 import { activeWordlistEntries, evaluateCcr } from './compliance_read.js';
+import { appendAudit } from './audit.js';
 
 const QUALITY_THRESHOLD_KEY = 'content.ai_quality_threshold';
 
@@ -473,4 +474,52 @@ export async function scriptRecheck(pool: Pool, contentId: string) {
     bans: result.bans,
     downgrades: result.downgrades,
   };
+}
+
+export async function reviewLegacyContentCandidate(
+  pool: Pool,
+  candidateId: string,
+  body: { decision: 'confirmed' | 'modified' | 'rejected'; final_body?: Record<string, unknown> | null; note?: string | null; actor: { id: string; roles: string[] } },
+) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query<LegacyContentCandidateRow>(
+      `SELECT ${LEGACY_CANDIDATE_COLUMNS} FROM content_candidates WHERE candidate_id = $1 FOR UPDATE`,
+      [candidateId],
+    );
+    const row = result.rows[0];
+    if (!row) throw new AppError(404, 'content candidate not found');
+    if (row.status !== 'pending_review') {
+      throw new AppError(409, `candidate is ${row.status}, only pending_review accepts decisions`);
+    }
+    if (body.decision === 'modified' && body.final_body == null) {
+      throw new AppError(422, 'decision=modified requires a replacement final_body');
+    }
+    const finalBody = body.decision === 'modified' ? body.final_body : body.decision === 'confirmed' ? row.body : null;
+    const updated = await client.query<LegacyContentCandidateRow>(
+      `UPDATE content_candidates
+          SET status = $2, final_body = $3::jsonb, review_note = $4, reviewed_by = $5, reviewed_at = now()
+        WHERE candidate_id = $1
+        RETURNING ${LEGACY_CANDIDATE_COLUMNS}`,
+      [candidateId, body.decision, finalBody == null ? null : JSON.stringify(finalBody), body.note ?? null, body.actor.id],
+    );
+    await appendAudit(client, {
+      tenantId: 'default',
+      actorId: body.actor.id,
+      actorRoles: null,
+      via: 'declared',
+      action: `content_base.candidate_${body.decision}`,
+      entityType: 'content_candidate',
+      entityId: candidateId,
+      detail: { note: body.note ?? null },
+    });
+    await client.query('COMMIT');
+    return legacyCandidateView(updated.rows[0]);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 }

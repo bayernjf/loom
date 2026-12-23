@@ -162,7 +162,7 @@ import {
 import { getImportJob, listImportJobs } from './core/imports.js';
 import { sweepDueOpsTodos } from './core/ops_tasks.js';
 import { buildAgentCard } from './core/a2a_card.js';
-import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, requireContentMachineKey, scriptRecheck } from './core/content_read.js';
+import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck } from './core/content_read.js';
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
@@ -271,6 +271,13 @@ export interface BuildAppOptions {
 const actorSchema = z.object({
   id: z.string().min(1),
   roles: z.array(z.string()).default([]),
+});
+
+const reviewLegacyContentSchema = z.object({
+  decision: z.enum(['confirmed', 'modified', 'rejected']),
+  final_body: z.record(z.unknown()).nullable().optional(),
+  note: z.string().nullable().optional(),
+  actor: actorSchema,
 });
 
 const agentKeyIssueSchema = z.object({
@@ -2484,6 +2491,13 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   app.get('/api/v1/content', async (request) => {
     await requireContentMachineKey(options.pool, request.headers.authorization);
     return listLegacyContentCandidates(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.post('/api/v1/content/:candidate_id/review', async (request) => {
+    await requireContentMachineKey(options.pool, request.headers.authorization);
+    const { candidate_id: candidateId } = request.params as { candidate_id: string };
+    const body = parseInput(reviewLegacyContentSchema, request.body);
+    return reviewLegacyContentCandidate(options.pool, candidateId, body);
   });
 
   app.get('/api/v1/content/:candidate_id', async (request) => {
