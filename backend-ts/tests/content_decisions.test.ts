@@ -17,6 +17,8 @@ describe('client content approve and reject routes', () => {
   const reviewId = randomUUID();
   const rejectId = randomUUID();
   const wrongStateId = randomUUID();
+  const reviseId = randomUUID();
+  const cappedId = randomUUID();
   const headers = { authorization: `Bearer ${secret}` };
   let app: ReturnType<typeof buildApp>;
 
@@ -28,12 +30,12 @@ describe('client content approve and reject routes', () => {
        VALUES ($1, $2, 'zz-cd-client', $3, $4, 'active')`,
       [tokenId, tenantId, hashKey(secret), secret.slice(0, 12)],
     );
-    for (const [id, status] of [[reviewId, 'review'], [rejectId, 'review'], [wrongStateId, 'ready_for_publish']]) {
+    for (const [id, status, regen] of [[reviewId, 'review', 0], [rejectId, 'review', 0], [wrongStateId, 'ready_for_publish', 0], [reviseId, 'review', 0], [cappedId, 'review', 3]] as const) {
       await pool.query(
         `INSERT INTO content_products
-           (content_id, tenant_id, product_space_id, final_id, goal, platform, language, body, review_hits, status)
-         VALUES ($1, $2, $3, $4, 'sales', 'tiktok', 'en', 'body text', '[]'::jsonb, $5)`,
-        [id, tenantId, randomUUID(), randomUUID(), status],
+           (content_id, tenant_id, product_space_id, final_id, goal, platform, language, body, review_hits, status, regenerate_count)
+         VALUES ($1, $2, $3, $4, 'sales', 'tiktok', 'en', 'body text', '[]'::jsonb, $5, $6)`,
+        [id, tenantId, randomUUID(), randomUUID(), status, regen],
       );
     }
   });
@@ -97,5 +99,31 @@ describe('client content approve and reject routes', () => {
       payload: { actor: { id: 'x', roles: [] } },
     });
     expect(wrongState.statusCode).toBe(409);
+
+    const revised = await app.inject({
+      method: 'POST', url: `/api/content/${reviseId}/revise?tenant_id=${tenantId}`, headers,
+      payload: { actor: { id: 'x', roles: [] } },
+    });
+    expect(revised.statusCode).toBe(200);
+    expect(revised.json()).toMatchObject({ content_id: reviseId, status: 'revising' });
+
+    const reviseAgain = await app.inject({
+      method: 'POST', url: `/api/content/${reviseId}/revise?tenant_id=${tenantId}`, headers,
+      payload: { actor: { id: 'x', roles: [] } },
+    });
+    expect(reviseAgain.statusCode).toBe(422);
+    expect(reviseAgain.json()).toEqual({ detail: 'regenerate cap reached; reject or escalate to manual' });
+
+    const capped = await app.inject({
+      method: 'POST', url: `/api/content/${cappedId}/revise?tenant_id=${tenantId}`, headers,
+      payload: { actor: { id: 'x', roles: [] } },
+    });
+    expect(capped.statusCode).toBe(422);
+
+    const wrongStateRevise = await app.inject({
+      method: 'POST', url: `/api/content/${wrongStateId}/revise?tenant_id=${tenantId}`, headers,
+      payload: { actor: { id: 'x', roles: [] } },
+    });
+    expect(wrongStateRevise.statusCode).toBe(422);
   });
 });

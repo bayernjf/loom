@@ -219,7 +219,7 @@ import { buildAgentCard } from './core/a2a_card.js';
 import { handleJsonRpc } from './core/a2a_rpc.js';
 import { handleMcp } from './core/mcp.js';
 import { appendAudit } from './core/audit.js';
-import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, decideContent, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck, discardContent, setContentPublishInfo, rejectVideoGenerationTask, attachVideoTaskToContent, submitLegacyContentCandidate } from './core/content_read.js';
+import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, decideContent, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck, discardContent, setContentPublishInfo, reviseContent, rejectVideoGenerationTask, attachVideoTaskToContent, submitLegacyContentCandidate } from './core/content_read.js';
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { assembleFcw, createFcwAssemblyTask, previewFcwAssembly } from './core/fcw_actions.js';
@@ -3851,6 +3851,14 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const { content_id: contentId } = request.params as { content_id: string };
     const body = parseInput(contentDecisionSchema, request.body);
     return decideContent(options.pool, contentId, String(query.tenant_id), 'reject', body.reason);
+  });
+
+  app.post('/api/content/:content_id/revise', async (request) => {
+    await resolveClientTenant(request, options.pool);
+    const query = request.query as Record<string, unknown>;
+    const { content_id: contentId } = request.params as { content_id: string };
+    parseInput(contentDecisionSchema, request.body);
+    return reviseContent(options.pool, contentId, String(query.tenant_id));
   });
 
   app.post('/api/content/:content_id/discard', async (request) => {

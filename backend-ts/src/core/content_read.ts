@@ -900,3 +900,38 @@ export async function attachVideoTaskToContent(
     client.release();
   }
 }
+
+export async function reviseContent(pool: Pool, contentId: string, tenantId: string) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query<{ status: string; regenerate_count: number }>(
+      'SELECT status, regenerate_count FROM content_products WHERE content_id = $1 AND tenant_id = $2 FOR UPDATE',
+      [contentId, tenantId],
+    );
+    const row = found.rows[0];
+    if (!row) throw new AppError(404, 'content not found');
+    const limitResult = await client.query<{ value: unknown }>(
+      "SELECT value FROM config_items WHERE key = 'content.regen_limit'",
+      [],
+    );
+    const parsed = limitResult.rows[0] ? Number(limitResult.rows[0].value) : 3;
+    const limit = Number.isFinite(parsed) ? Math.trunc(parsed) : 3;
+    if (row.status !== 'review' || row.regenerate_count >= limit) {
+      throw new AppError(422, 'regenerate cap reached; reject or escalate to manual');
+    }
+    await client.query(
+      "UPDATE content_products SET status = 'revising', updated_at = now() WHERE content_id = $1",
+      [contentId],
+    );
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+  const updated = await getContent(pool, contentId, tenantId);
+  if (!updated) throw new AppError(404, 'content not found');
+  return updated.view;
+}
