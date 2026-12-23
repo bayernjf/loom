@@ -139,6 +139,13 @@ import {
   requireExportAgentKey,
 } from './core/exports.js';
 import {
+  getCcrGate,
+  getPws,
+  listPwsCcrReports,
+  listPwsLawReviews,
+  listPwsVersions,
+} from './core/pws_read.js';
+import {
   getCcrDetail,
   listCcrHistory,
   listCustomerWordlist,
@@ -2079,6 +2086,31 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       request.query as Record<string, unknown>,
     );
     reply.code(200).headers(result.headers).type(result.contentType).send(result.body);
+  });
+
+  app.get('/api/product-spaces/:product_space_id/pws', async (request) => {
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    return listPwsVersions(options.pool, productSpaceId);
+  });
+
+  app.get('/api/pws/:pws_id', async (request) => {
+    const { pws_id: pwsId } = request.params as { pws_id: string };
+    return getPws(options.pool, pwsId);
+  });
+
+  app.get('/api/pws/:pws_id/ccr', async (request) => {
+    const { pws_id: pwsId } = request.params as { pws_id: string };
+    return listPwsCcrReports(options.pool, pwsId);
+  });
+
+  app.get('/api/pws/:pws_id/ccr/gate', async (request) => {
+    const { pws_id: pwsId } = request.params as { pws_id: string };
+    return getCcrGate(options.pool, pwsId, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/pws/:pws_id/law-reviews', async (request) => {
+    const { pws_id: pwsId } = request.params as { pws_id: string };
+    return listPwsLawReviews(options.pool, pwsId);
   });
 
   app.get('/api/admin/agent-keys', async (request) => {
