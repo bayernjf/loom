@@ -195,8 +195,8 @@ describe('FCW, A2A, intake and content read routes', () => {
     await pool.query('DELETE FROM pws_snapshots WHERE pws_id = $1', [pwsId]);
     await pool.query('DELETE FROM product_spaces WHERE product_space_id = $1', [productSpaceId]);
     await pool.query('DELETE FROM product_intake_applications WHERE intake_id = $1', [intakeId]);
-    await pool.query('DELETE FROM client_access_tokens WHERE key_prefix = $1', [clientSecret.slice(0, 12)]);
-    await pool.query('DELETE FROM agent_api_keys WHERE key_prefix = $1', [agentSecret.slice(0, 12)]);
+    await pool.query('DELETE FROM client_access_tokens WHERE key_hash = $1', [hashKey(clientSecret)]);
+    await pool.query('DELETE FROM agent_api_keys WHERE key_hash = $1', [hashKey(agentSecret)]);
     await pool.end();
   });
 
