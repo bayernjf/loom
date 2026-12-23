@@ -3,6 +3,82 @@ import type { Pool } from 'pg';
 import { AppError } from '../errors.js';
 import { appendAudit, type CredentialVia } from './audit.js';
 
+export async function approveCcrDowngrades(
+  pool: Pool,
+  ccrId: string,
+  actor: { id: string; roles: string[] },
+  via: CredentialVia,
+) {
+  if (!actor.roles.includes('internal_compliance')) {
+    throw new AppError(403, 'requires internal_compliance role');
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const current = await client.query<{
+      ccr_id: string;
+      tenant_id: string;
+      pws_id: string;
+      product_space_id: string;
+      country: string | null;
+      status: string;
+      block_required: boolean;
+      hits: unknown;
+      decided_by: string | null;
+      decided_at: Date | null;
+      created_at: Date | null;
+    }>(
+      `SELECT ccr_id, tenant_id, pws_id, product_space_id, country, status,
+              block_required, hits, decided_by, decided_at, created_at
+         FROM ccr_reports WHERE ccr_id = $1 FOR UPDATE`,
+      [ccrId],
+    );
+    const report = current.rows[0];
+    if (!report) throw new AppError(404, 'ccr report not found');
+    if (report.status !== 'downgrade_pending') {
+      throw new AppError(409, `report ${ccrId} is ${report.status}, nothing to approve`);
+    }
+    const hits =
+      report.hits && typeof report.hits === 'object' && !Array.isArray(report.hits)
+        ? (report.hits as Record<string, unknown>)
+        : {};
+    const suggestions = Array.isArray(hits.downgrades) ? hits.downgrades : [];
+    await client.query(
+      `UPDATE ccr_reports
+          SET status = 'approved', decided_by = $2, decided_at = now()
+        WHERE ccr_id = $1`,
+      [ccrId, actor.id],
+    );
+    await appendAudit(client, {
+      tenantId: report.tenant_id,
+      actorId: actor.id,
+      actorRoles: actor.roles,
+      via,
+      action: 'ccr.downgrade_approved',
+      entityType: 'ccr_report',
+      entityId: ccrId,
+      detail: { suggestions },
+    });
+    await client.query('COMMIT');
+    return {
+      ccr_id: report.ccr_id,
+      pws_id: report.pws_id,
+      product_space_id: report.product_space_id,
+      country: report.country,
+      status: 'approved',
+      block_required: report.block_required,
+      hits: report.hits,
+      decided_by: actor.id,
+      created_at: report.created_at ? new Date(report.created_at).toISOString() : null,
+    };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export async function decideLawReview(
   pool: Pool,
   lawReviewId: string,

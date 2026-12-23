@@ -232,7 +232,7 @@ import {
 } from './core/atom_actions.js';
 import { approveAdapterCandidate, rejectAdapterCandidate } from './core/adapter_actions.js';
 import { createAdapterCandidate, previewPlatformAdapter } from './core/adapter_preview.js';
-import { decideLawReview } from './core/law_actions.js';
+import { approveCcrDowngrades, decideLawReview } from './core/law_actions.js';
 import { archivePwc, gatePwc, markPwcHot } from './core/pwc_actions.js';
 import { evaluatePwsReadiness, freezePws } from './core/pws_actions.js';
 import { decideFieldPoolGate, getCurrentFieldPool, getPwsReadiness, listPlatformAdapterCandidates, promoteG2Candidate, restoreFieldPoolDimension } from './core/product_read.js';
@@ -2981,6 +2981,13 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   app.get('/api/pws/:pws_id/ccr/gate', async (request) => {
     const { pws_id: pwsId } = request.params as { pws_id: string };
     return getCcrGate(options.pool, pwsId, request.query as Record<string, unknown>);
+  });
+
+  app.post('/api/ccr/:ccr_id/approve-downgrades', async (request) => {
+    const body = parseInput(z.object({ actor: actorSchema }), request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { ccr_id: ccrId } = request.params as { ccr_id: string };
+    return approveCcrDowngrades(options.pool, ccrId, actor, via);
   });
 
   app.post('/api/law-reviews/:law_review_id/decision', async (request) => {
