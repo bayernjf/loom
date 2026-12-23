@@ -80,6 +80,27 @@ import {
   updateLayerItem,
 } from './core/layer_spaces.js';
 import {
+  archiveDowngradeAction,
+  listDowngradeActions,
+  upsertDowngradeAction,
+} from './core/downgrade_actions.js';
+import {
+  listSceneRoutes,
+  upsertSceneRoute,
+} from './core/ai_scene_routes.js';
+import {
+  createCategory,
+  listCategories,
+  listSignalWeights,
+  replaceSignalWeights,
+  upsertCategoryTemplate,
+} from './core/modeling_admin.js';
+import {
+  issueStaffKey,
+  listStaffKeys,
+  revokeStaffKey,
+} from './core/staff_keys.js';
+import {
   deleteFpRoute,
   listFpRoutes,
   upsertFpRoute,
@@ -404,6 +425,51 @@ function parseOptionalBoolQuery(value: unknown, name: string): boolean | null {
   if (['false', '0', 'no', 'off'].includes(raw)) return false;
   throw new AppError(422, `invalid ${name}`);
 }
+
+const staffKeyIssueSchema = z.object({
+  staff_id: z.string().min(1).max(64),
+  staff_name: z.string().min(1).max(128),
+  roles: z.array(z.string()).min(1),
+  actor: actorSchema,
+});
+
+const staffKeyRevokeSchema = z.object({ actor: actorSchema });
+
+const downgradeActionUpsertSchema = z.object({
+  code: z.string(),
+  name: z.string().nullable().optional(),
+  why: z.string().nullable().optional(),
+});
+
+const sceneRouteUpsertSchema = z.object({
+  model_id: z.string().min(1),
+  actor: actorSchema,
+});
+
+const signalWeightsSchema = z.object({
+  rows: z.array(
+    z.object({
+      signal: z.string(),
+      signal_name: z.string(),
+      enabled: z.boolean().default(true),
+      weight: z.number().min(0).max(1),
+      scoring_method: z.string().nullable().optional(),
+    }),
+  ),
+  actor: actorSchema,
+});
+
+const categoryCreateSchema = z.object({
+  name: z.string(),
+  parent_id: z.string().nullable().optional(),
+  actor: actorSchema,
+});
+
+const templateUpsertSchema = z.object({
+  field_list: z.array(z.string()),
+  status: z.string().default('draft'),
+  actor: actorSchema,
+});
 
 function parseInput<T>(schema: z.ZodType<T>, input: unknown): T {
   const parsed = schema.safeParse(input);
@@ -801,6 +867,45 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const { tenant_id } = request.params as { tenant_id: string };
     return monthlyTokenUsage(options.pool, tenant_id);
   });
+
+  async function resolvePlatformAdminViewActor(request: FastifyRequest): Promise<Actor> {
+    const query = request.query as Record<string, unknown>;
+    const declaredId = typeof query.actor_id === 'string' ? query.actor_id : '';
+    if (!declaredId) throw new AppError(422, 'actor_id is required');
+    let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
+    if (options.staffAuthEnabled) {
+      const verified = await staffActorFromRequest(request, options.pool);
+      if (!verified) throw new AppError(401, 'staff access token required for internal operations');
+      actor = verified.actor;
+    }
+    if (!actor.roles.includes('platform_admin')) {
+      throw new AppError(403, 'requires one of roles: platform_admin');
+    }
+    return actor;
+  }
+
+  async function resolveDowngradeActionsViewActor(request: FastifyRequest): Promise<Actor> {
+    const query = request.query as Record<string, unknown>;
+    const declaredId = typeof query.actor_id === 'string' ? query.actor_id : '';
+    if (!declaredId) throw new AppError(422, 'actor_id is required');
+    let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
+    if (options.staffAuthEnabled) {
+      const verified = await staffActorFromRequest(request, options.pool);
+      if (!verified) throw new AppError(401, 'staff access token required for internal operations');
+      actor = verified.actor;
+    }
+    if (
+      !actor.roles.includes('dictionary_admin') &&
+      !actor.roles.includes('operations') &&
+      !actor.roles.includes('platform_admin')
+    ) {
+      throw new AppError(
+        403,
+        'requires one of roles: dictionary_admin, operations, platform_admin',
+      );
+    }
+    return actor;
+  }
 
   async function resolveOpsAdminViewActor(request: FastifyRequest): Promise<Actor> {
     const query = request.query as Record<string, unknown>;
@@ -1490,6 +1595,109 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const { actor, via } = await requireVerifiedStaffActor(request, ['platform_admin']);
     await archiveLayerItem(options.pool, itemId, body.impact_confirmed, actor, via);
     return reply.code(204).send();
+  });
+
+  app.get('/api/admin/staff-keys', async (request) => {
+    await resolvePlatformAdminViewActor(request);
+    const query = request.query as Record<string, unknown>;
+    const includeRevoked = parseOptionalBoolQuery(query.include_revoked, 'include_revoked') ?? false;
+    return listStaffKeys(options.pool, includeRevoked);
+  });
+
+  app.post('/api/admin/staff-keys', async (request, reply) => {
+    const body = parseInput(staffKeyIssueSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const issued = await issueStaffKey(
+      options.pool,
+      { staff_id: body.staff_id, staff_name: body.staff_name, roles: body.roles },
+      actor,
+      via,
+    );
+    return reply.code(201).send(issued);
+  });
+
+  app.post('/api/admin/staff-keys/:key_id/revoke', async (request) => {
+    const body = parseInput(staffKeyRevokeSchema, request.body);
+    const { key_id: keyId } = request.params as { key_id: string };
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return revokeStaffKey(options.pool, keyId, actor, via);
+  });
+
+  app.get('/api/admin/downgrade-actions', async (request) => {
+    await resolveDowngradeActionsViewActor(request);
+    const query = request.query as Record<string, unknown>;
+    const includeArchived =
+      parseOptionalBoolQuery(query.include_archived, 'include_archived') ?? false;
+    return listDowngradeActions(options.pool, includeArchived);
+  });
+
+  app.put('/api/admin/downgrade-actions', async (request) => {
+    const body = parseInput(downgradeActionUpsertSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['dictionary_admin']);
+    return upsertDowngradeAction(
+      options.pool,
+      { code: body.code, name: body.name, why: body.why },
+      actor,
+      via,
+    );
+  });
+
+  app.post('/api/admin/downgrade-actions/:code/archive', async (request) => {
+    const { code } = request.params as { code: string };
+    const { actor, via } = await requireVerifiedStaffActor(request, ['dictionary_admin']);
+    return archiveDowngradeAction(options.pool, code, actor, via);
+  });
+
+  app.get('/api/admin/ai-scene-routes', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    return listSceneRoutes(options.pool);
+  });
+
+  app.put('/api/admin/ai-scene-routes/:scene', async (request) => {
+    const body = parseInput(sceneRouteUpsertSchema, request.body);
+    const { scene } = request.params as { scene: string };
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return upsertSceneRoute(options.pool, scene, body.model_id, actor, via);
+  });
+
+  app.get('/api/admin/c1/signal-weights', async (request) => {
+    await resolveOperationsOnlyViewActor(request);
+    return listSignalWeights(options.pool);
+  });
+
+  app.put('/api/admin/c1/signal-weights', async (request) => {
+    const body = parseInput(signalWeightsSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return replaceSignalWeights(options.pool, body.rows, actor, via);
+  });
+
+  app.get('/api/categories', async (request) => {
+    await resolveDictViewActor(request);
+    return listCategories(options.pool);
+  });
+
+  app.post('/api/categories', async (request, reply) => {
+    const body = parseInput(categoryCreateSchema, request.body);
+    const { actor } = await resolveDeclaredWriteActor(request, body.actor);
+    const created = await createCategory(
+      options.pool,
+      { name: body.name, parent_id: body.parent_id },
+      actor,
+    );
+    return reply.code(201).send(created);
+  });
+
+  app.put('/api/categories/:category_id/template', async (request) => {
+    const body = parseInput(templateUpsertSchema, request.body);
+    const { category_id: categoryId } = request.params as { category_id: string };
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return upsertCategoryTemplate(
+      options.pool,
+      categoryId,
+      { field_list: body.field_list, status: body.status },
+      actor,
+      via,
+    );
   });
 
   app.get('/api/admin/agent-keys', async (request) => {
