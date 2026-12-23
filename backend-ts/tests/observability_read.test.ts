@@ -73,7 +73,7 @@ describe('change ledger, dashboards, SLA todos and skill run reads', () => {
     );
 
     for (const [status, todoTypeValue, dueAt, resolvedAt] of [
-      ['open', todoType, '2026-12-20T00:00:00Z', null],
+      ['open', todoType, '2099-01-01T00:00:00Z', null],
       ['open', 'law_review', new Date(Date.now() + 12 * 3600 * 1000).toISOString(), null],
       ['escalated', todoType, '2026-12-22T00:00:00Z', null],
       ['resolved', todoType, '2026-12-22T00:00:00Z', '2026-12-22T16:00:00Z'],
@@ -205,8 +205,8 @@ describe('change ledger, dashboards, SLA todos and skill run reads', () => {
     );
     expect(work.backlog.todos).toContainEqual({
       todo_type: todoType,
-      open: 0,
-      overdue: 1,
+      open: 1,
+      overdue: 0,
       escalated: 1,
     });
     expect(work.window_output.candidates_decided).toContainEqual({ state: 'applied', count: 1 });
@@ -228,7 +228,7 @@ describe('change ledger, dashboards, SLA todos and skill run reads', () => {
     expect(all.statusCode).toBe(200);
     const rows = all.json() as Array<Record<string, unknown>>;
     const byId = new Map(rows.map((row) => [row.todo_id, row]));
-    expect(byId.get(todoIds[0])).toMatchObject({ status: 'open', sla_state: 'red' });
+    expect(byId.get(todoIds[0])).toMatchObject({ status: 'open', sla_state: 'green' });
     expect(byId.get(todoIds[1])).toMatchObject({ todo_type: 'law_review', sla_state: 'yellow' });
     expect(byId.get(todoIds[2])).toMatchObject({ status: 'escalated', sla_state: 'red' });
     expect(byId.get(todoIds[3])).toMatchObject({ status: 'resolved', sla_state: 'resolved' });

@@ -145,8 +145,12 @@ import {
   listPwsLawReviews,
   listPwsVersions,
 } from './core/pws_read.js';
+import { getImportJob, listImportJobs } from './core/imports.js';
+import { sweepDueOpsTodos } from './core/ops_tasks.js';
+import { listAtomCandidates, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
 import {
   getCcrDetail,
+  listAdminWordlist,
   listCcrHistory,
   listCustomerWordlist,
   listTenantLawReviews,
@@ -1017,6 +1021,25 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
         403,
         'requires one of roles: dictionary_admin, operations, platform_admin',
       );
+    }
+    return actor;
+  }
+
+  async function resolveWordlistViewActor(request: FastifyRequest): Promise<Actor> {
+    const query = request.query as Record<string, unknown>;
+    const declaredId = typeof query.actor_id === 'string' ? query.actor_id : '';
+    if (!declaredId) throw new AppError(422, 'actor_id is required');
+    let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
+    if (options.staffAuthEnabled) {
+      const verified = await staffActorFromRequest(request, options.pool);
+      if (!verified) throw new AppError(401, 'staff access token required for internal operations');
+      actor = verified.actor;
+    }
+    if (
+      !actor.roles.includes('operations') &&
+      !actor.roles.includes('internal_compliance')
+    ) {
+      throw new AppError(403, 'requires one of roles: operations, internal_compliance');
     }
     return actor;
   }
@@ -2111,6 +2134,50 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   app.get('/api/pws/:pws_id/law-reviews', async (request) => {
     const { pws_id: pwsId } = request.params as { pws_id: string };
     return listPwsLawReviews(options.pool, pwsId);
+  });
+
+  app.get('/api/admin/compliance-wordlist', async (request) => {
+    await resolveWordlistViewActor(request);
+    return listAdminWordlist(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/effects/backfill/jobs', async (request) => {
+    return listImportJobs(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/effects/backfill/jobs/:job_id', async (request) => {
+    const { job_id: jobId } = request.params as { job_id: string };
+    return getImportJob(options.pool, jobId, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/product-spaces/:product_space_id/atom-candidates', async (request) => {
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    return listAtomCandidates(
+      options.pool,
+      productSpaceId,
+      request.query as Record<string, unknown>,
+    );
+  });
+
+  app.get('/api/product-spaces/:product_space_id/atoms', async (request) => {
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    return listAtoms(options.pool, productSpaceId, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/product-spaces/:product_space_id/pwcs', async (request) => {
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    return listPwcs(options.pool, productSpaceId, request.query as Record<string, unknown>);
+  });
+
+  app.post('/api/admin/ops-todos/sweep', async (request) => {
+    const body = parseInput(actorOnlySchema, request.body);
+    const escalated = await sweepDueOpsTodos(options.pool, body.actor);
+    return { escalated };
+  });
+
+  app.get('/api/admin/g2-candidates', async (request) => {
+    await resolveDictViewActor(request);
+    return listG2Candidates(options.pool, request.query as Record<string, unknown>);
   });
 
   app.get('/api/admin/agent-keys', async (request) => {

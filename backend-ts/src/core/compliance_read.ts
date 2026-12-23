@@ -200,3 +200,56 @@ export async function listCustomerWordlist(pool: Pool, query: Record<string, unk
     effective_until: iso(row.effective_until),
   }));
 }
+
+interface AdminWordlistRow {
+  entry_id: string;
+  word: string;
+  level: string;
+  action: string;
+  downgrade_target: string | null;
+  country: string | null;
+  industry: string | null;
+  layer: string;
+  status: string;
+  effective_from: Date | null;
+  effective_until: Date | null;
+  activated_at: Date | null;
+}
+
+export async function listAdminWordlist(pool: Pool, query: Record<string, unknown>) {
+  const status =
+    query.status === undefined ? 'active' : typeof query.status === 'string' ? query.status : '';
+  const level = typeof query.level === 'string' && query.level ? query.level : null;
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (status !== '') {
+    params.push(status);
+    where.push(`status = $${params.length}`);
+  }
+  if (level !== null) {
+    params.push(level);
+    where.push(`level = $${params.length}`);
+  }
+  const rows = await pool.query<AdminWordlistRow>(
+    `SELECT entry_id, word, level, action, downgrade_target, country, industry,
+            layer, status, effective_from, effective_until, activated_at
+       FROM compliance_wordlist
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      ORDER BY created_at ASC`,
+    params,
+  );
+  return rows.rows.map((row) => ({
+    entry_id: row.entry_id,
+    word: row.word,
+    level: row.level,
+    action: row.action,
+    downgrade_target: row.downgrade_target,
+    country: row.country,
+    industry: row.industry,
+    layer: row.layer,
+    status: row.status,
+    effective_from: iso(row.effective_from),
+    effective_until: iso(row.effective_until),
+    activated_at: iso(row.activated_at),
+  }));
+}
