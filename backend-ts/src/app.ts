@@ -165,6 +165,7 @@ import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask,
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
+import { patchIntakeProfile, setIntakeTargetLanguages } from './core/intake_write.js';
 import {
   archiveAtom, deprecateAtom, freezeAtom, overrideRisk, rejectAtom, rejectCandidate,
   resolveCluster, resumeAtom, reviveCandidate, supplementEvidence, suspendAtom, unfreezeAtom,
@@ -570,6 +571,15 @@ const aiModelPatchSchema = z.object({
 
 const aiModelKeyCreateSchema = z.object({
   secret: z.string().min(8),
+  actor: actorSchema,
+});
+
+const intakeProfilePatchSchema = z.object({
+  profile: z.record(z.string(), z.string()),
+  actor: actorSchema,
+});
+const intakeTargetLanguagesPatchSchema = z.object({
+  languages: z.array(z.string()).default([]),
   actor: actorSchema,
 });
 
@@ -2648,6 +2658,23 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       throw new AppError(404, 'intake not found');
     }
     return space;
+  });
+
+  app.patch('/api/intakes/:intake_id/profile', async (request) => {
+    const body = parseInput(intakeProfilePatchSchema, request.body);
+    const caller = await resolveClientOrStaffCaller(request, options.pool);
+    const { intake_id: intakeId } = request.params as { intake_id: string };
+    return patchIntakeProfile(options.pool, intakeId, caller, body.profile, caller.tenantId === null ? 'staff_token' : 'client_key');
+  });
+
+  app.patch('/api/intakes/:intake_id/target-languages', async (request) => {
+    const body = parseInput(intakeTargetLanguagesPatchSchema, request.body);
+    const caller = await resolveClientOrStaffCaller(request, options.pool);
+    const query = request.query as Record<string, unknown>;
+    const tenantId = typeof query.tenant_id === 'string' ? query.tenant_id : '';
+    if (!tenantId) throw new AppError(422, 'tenant_id is required');
+    const { intake_id: intakeId } = request.params as { intake_id: string };
+    return setIntakeTargetLanguages(options.pool, intakeId, tenantId, body.languages, caller.actor, caller.tenantId === null ? 'staff_token' : 'client_key');
   });
 
   app.get('/api/admin/content/ready-to-publish', async (request) => {
