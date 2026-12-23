@@ -22,6 +22,7 @@ export interface AppConfig {
   configCacheBroadcastEnabled: boolean;
   configCacheTtlMs: number;
   publicBaseUrl: string;
+  videoUploadMaxBytes: number;
   modelHub: ModelHubSsoConfig;
 }
 
@@ -50,6 +51,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     ),
     configCacheTtlMs: Number(env.LOOM_CONFIG_CACHE_TTL_SECONDS ?? 300) * 1000,
     publicBaseUrl: (env.LOOM_PUBLIC_BASE_URL ?? '').trim().replace(/\/+$/, ''),
+    videoUploadMaxBytes: Number(env.LOOM_VIDEO_UPLOAD_MAX_BYTES ?? 500 * 1024 * 1024),
     modelHub: {
       enabled: ['1', 'true', 'yes', 'on'].includes(
         (env.LOOM_MODEL_HUB_SSO_ENABLED ?? '').trim().toLowerCase(),

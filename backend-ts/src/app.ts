@@ -24,6 +24,15 @@ import {
   parseCookies,
   ssoEnabled,
 } from './core/model_hub_sso.js';
+import { createObjectStorage, type ObjectStorage } from './core/object_storage.js';
+import {
+  createSegment,
+  getObjectRow,
+  getSegmentRow,
+  registerObject,
+  safeObjectFilename,
+  updateSegment,
+} from './core/video_studio.js';
 import {
   issueAgentKey,
   listAgentKeys,
@@ -290,6 +299,9 @@ export interface BuildAppOptions {
   publicBaseUrl?: string;
   modelHub?: ModelHubSsoConfig;
   modelHubFetch?: typeof fetch;
+  objectStorage?: ObjectStorage | null;
+  videoUploadMaxBytes?: number;
+  s3Bucket?: string;
 }
 
 const actorSchema = z.object({
@@ -310,6 +322,26 @@ const contentPublishInfoSchema = z.object({
 
 const contentDecisionSchema = z.object({
   reason: z.string().nullable().optional(),
+  actor: actorSchema,
+});
+
+const segmentCreateSchema = z.object({
+  seq: z.number().int().nullable().optional(),
+  start_ms: z.number().int().min(0).nullable().optional(),
+  end_ms: z.number().int().min(0).nullable().optional(),
+  type: z.string().default('body'),
+  source_leaf: z.string().nullable().optional(),
+  text: z.string(),
+  actor: actorSchema,
+});
+
+const segmentUpdateSchema = z.object({
+  seq: z.number().int().nullable().optional(),
+  start_ms: z.number().int().min(0).nullable().optional(),
+  end_ms: z.number().int().min(0).nullable().optional(),
+  type: z.string().nullable().optional(),
+  source_leaf: z.string().nullable().optional(),
+  text: z.string().nullable().optional(),
   actor: actorSchema,
 });
 
@@ -926,8 +958,16 @@ async function resolveClientWriteActor(
 
 export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   const app = Fastify({ logger: false }) as unknown as LoomFastifyApp;
-  const modelHub = options.modelHub ?? loadConfig().modelHub;
+  const baseConfig = loadConfig();
+  const modelHub = options.modelHub ?? baseConfig.modelHub;
   const modelHubFetch = options.modelHubFetch ?? fetch;
+  const objectStorage =
+    options.objectStorage !== undefined ? options.objectStorage : createObjectStorage(baseConfig);
+  const videoUploadMaxBytes = options.videoUploadMaxBytes ?? baseConfig.videoUploadMaxBytes;
+  const s3Bucket = options.s3Bucket ?? baseConfig.s3Bucket;
+  app.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, body, done) => {
+    done(null, body);
+  });
   const registeredRoutes: RegisteredRoute[] = [];
   app.addHook('onRoute', (routeOptions) => {
     const methods = Array.isArray(routeOptions.method) ? routeOptions.method : [routeOptions.method];
@@ -3140,6 +3180,113 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const body = parseInput(contentPublishInfoSchema, request.body);
     const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
     return setContentPublishInfo(options.pool, contentId, body, actor, via);
+  });
+
+  app.post('/api/admin/content/:content_id/video-segments', async (request, reply) => {
+    const { content_id: contentId } = request.params as { content_id: string };
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const body = parseInput(segmentCreateSchema, request.body);
+    const content = await getContent(options.pool, contentId);
+    if (!content) throw new AppError(404, contentId);
+    const created = await createSegment(options.pool, {
+      contentId,
+      tenantId: content.row.tenant_id,
+      seq: body.seq ?? null,
+      start_ms: body.start_ms ?? null,
+      end_ms: body.end_ms ?? null,
+      type: body.type,
+      source_leaf: body.source_leaf ?? null,
+      text: body.text,
+      actor,
+      via,
+    });
+    reply.code(201);
+    return created;
+  });
+
+  app.put('/api/admin/video-segments/:segment_id', async (request) => {
+    const { segment_id: segmentId } = request.params as { segment_id: string };
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const body = parseInput(segmentUpdateSchema, request.body);
+    const existing = await getSegmentRow(options.pool, segmentId);
+    if (!existing) throw new AppError(404, segmentId);
+    const content = await getContent(options.pool, existing.content_id);
+    if (!content) throw new AppError(404, existing.content_id);
+    const result = await updateSegment(options.pool, {
+      segmentId,
+      tenantId: content.row.tenant_id,
+      seq: body.seq ?? null,
+      start_ms: body.start_ms ?? null,
+      end_ms: body.end_ms ?? null,
+      type: body.type ?? null,
+      source_leaf: body.source_leaf ?? null,
+      text: body.text ?? null,
+      actor,
+      via,
+    });
+    const recheck = await scriptRecheck(options.pool, result.contentId);
+    return { ...result.segment, needs_regen: result.needs_regen, script_recheck: recheck };
+  });
+
+  app.post('/api/admin/content/:content_id/video-objects', async (request, reply) => {
+    const { content_id: contentId } = request.params as { content_id: string };
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const content = await getContent(options.pool, contentId);
+    if (!content) throw new AppError(404, contentId);
+    const query = request.query as Record<string, unknown>;
+    const filename = safeObjectFilename(
+      typeof query.filename === 'string' && query.filename ? query.filename : 'video.bin',
+    );
+    const declaredLength = request.headers['content-length'];
+    if (
+      declaredLength !== undefined &&
+      Number(declaredLength) > videoUploadMaxBytes
+    ) {
+      throw new AppError(413, 'upload body too large');
+    }
+    if (!objectStorage) throw new AppError(503, 'object storage not configured');
+    const rawBody = request.body;
+    const data = Buffer.isBuffer(rawBody)
+      ? rawBody
+      : typeof rawBody === 'string'
+        ? Buffer.from(rawBody, 'utf8')
+        : Buffer.alloc(0);
+    if (data.length === 0) throw new AppError(422, 'empty upload body');
+    if (data.length > videoUploadMaxBytes) {
+      throw new AppError(413, 'upload body too large');
+    }
+    const contentType =
+      typeof request.headers['content-type'] === 'string'
+        ? request.headers['content-type']
+        : 'application/octet-stream';
+    const objectKey = `originals/${contentId}/${filename}`;
+    await objectStorage.putObject(objectKey, data, contentType);
+    const registered = await registerObject(options.pool, {
+      contentId,
+      tenantId: content.row.tenant_id,
+      bucket: s3Bucket,
+      objectKey,
+      sizeBytes: data.length,
+      contentType,
+      source: 'upload',
+      actor,
+      via,
+    });
+    reply.code(201);
+    return registered;
+  });
+
+  app.get('/api/admin/video-objects/:object_id/stream', async (request, reply) => {
+    await resolveOpsAdminViewActor(request);
+    const { object_id: objectId } = request.params as { object_id: string };
+    const obj = await getObjectRow(options.pool, objectId);
+    if (!obj) throw new AppError(404, objectId);
+    if (!objectStorage) throw new AppError(503, 'object storage not configured');
+    const stored = await objectStorage.getObject(obj.object_key);
+    const filename = obj.object_key.slice(obj.object_key.lastIndexOf('/') + 1);
+    reply.header('content-type', obj.content_type || 'application/octet-stream');
+    reply.header('content-disposition', `inline; filename="${filename}"`);
+    return reply.send(stored.body);
   });
 
   app.get('/api/content/:content_id', async (request) => {
