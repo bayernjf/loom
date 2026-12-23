@@ -165,6 +165,10 @@ import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask,
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
+import {
+  archiveAtom, deprecateAtom, freezeAtom, overrideRisk, rejectAtom, rejectCandidate,
+  resolveCluster, resumeAtom, reviveCandidate, supplementEvidence, suspendAtom, unfreezeAtom,
+} from './core/atom_actions.js';
 import { decideFieldPoolGate, getCurrentFieldPool, getPwsReadiness, listPlatformAdapterCandidates, promoteG2Candidate, restoreFieldPoolDimension } from './core/product_read.js';
 import { listReviewWorkbenchCandidates } from './core/workbench_read.js';
 import { getCustomerEffectAnalytics } from './core/effects_analytics.js';
@@ -566,6 +570,18 @@ const aiModelPatchSchema = z.object({
 
 const aiModelKeyCreateSchema = z.object({
   secret: z.string().min(8),
+  actor: actorSchema,
+});
+
+const atomRejectSchema = z.object({ reason: z.string().min(1), actor: actorSchema });
+const atomEvidenceSchema = z.object({ evidence: z.string().min(1), actor: actorSchema });
+const atomRiskOverrideSchema = z.object({
+  level: z.enum(['critical', 'high', 'medium', 'low']),
+  reason: z.string().min(1),
+  actor: actorSchema,
+});
+const clusterResolveSchema = z.object({
+  keeper_candidate_id: z.string().nullable().optional(),
   actor: actorSchema,
 });
 
@@ -2483,6 +2499,61 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   app.get('/api/product-spaces/:product_space_id/atoms', async (request) => {
     const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
     return listAtoms(options.pool, productSpaceId, request.query as Record<string, unknown>);
+  });
+
+  for (const [action, handler] of [
+    ['freeze', freezeAtom], ['unfreeze', unfreezeAtom],
+    ['compliance-suspend', suspendAtom], ['compliance-resume', resumeAtom],
+    ['deprecate', deprecateAtom], ['archive', archiveAtom],
+  ] as const) {
+    app.post(`/api/atoms/:atom_id/${action}`, async (request) => {
+      const body = parseInput(actorOnlySchema, request.body);
+      const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+      const { atom_id: atomId } = request.params as { atom_id: string };
+      return handler(options.pool, atomId, { ...actor, via });
+    });
+  }
+
+  app.post('/api/atoms/:atom_id/reject', async (request) => {
+    const body = parseInput(atomRejectSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { atom_id: atomId } = request.params as { atom_id: string };
+    return rejectAtom(options.pool, atomId, body.reason, { ...actor, via });
+  });
+
+  app.post('/api/atom-candidates/:candidate_id/reject', async (request) => {
+    const body = parseInput(atomRejectSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { candidate_id: candidateId } = request.params as { candidate_id: string };
+    return rejectCandidate(options.pool, candidateId, body.reason, { ...actor, via });
+  });
+
+  app.post('/api/atom-candidates/:candidate_id/evidence', async (request) => {
+    const body = parseInput(atomEvidenceSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { candidate_id: candidateId } = request.params as { candidate_id: string };
+    return supplementEvidence(options.pool, candidateId, body.evidence, { ...actor, via });
+  });
+
+  app.post('/api/atom-candidates/:candidate_id/revive', async (request) => {
+    const body = parseInput(actorOnlySchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { candidate_id: candidateId } = request.params as { candidate_id: string };
+    return reviveCandidate(options.pool, candidateId, { ...actor, via });
+  });
+
+  app.post('/api/atom-candidates/:candidate_id/risk-override', async (request) => {
+    const body = parseInput(atomRiskOverrideSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { candidate_id: candidateId } = request.params as { candidate_id: string };
+    return overrideRisk(options.pool, candidateId, body.level, body.reason, { ...actor, via });
+  });
+
+  app.post('/api/atom-clusters/:cluster_id/resolve', async (request) => {
+    const body = parseInput(clusterResolveSchema, request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { cluster_id: clusterId } = request.params as { cluster_id: string };
+    return resolveCluster(options.pool, clusterId, body.keeper_candidate_id, { ...actor, via });
   });
 
   app.get('/api/product-spaces/:product_space_id/pwcs', async (request) => {
