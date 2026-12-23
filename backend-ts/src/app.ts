@@ -92,6 +92,16 @@ import {
   upsertSceneRoute,
 } from './core/ai_scene_routes.js';
 import {
+  aiModelsHubStatus,
+  createAiModel,
+  createAiModelKey,
+  listAiModelKeys,
+  listAiModels,
+  patchAiModel,
+  revokeAiModelKey,
+  syncAiModelsHub,
+} from './core/ai_models.js';
+import {
   createCategory,
   listCategories,
   listSignalWeights,
@@ -529,6 +539,34 @@ const downgradeActionUpsertSchema = z.object({
   code: z.string(),
   name: z.string().nullable().optional(),
   why: z.string().nullable().optional(),
+});
+
+const aiModelCreateSchema = z.object({
+  model_code: z.string().min(1).max(64),
+  provider: z.string().min(1).max(32),
+  capability: z.enum(['chat', 'embedding', 'video']).default('chat'),
+  input_price_per_1m: z.number().min(0).default(0),
+  output_price_per_1m: z.number().min(0).default(0),
+  currency_code: z.string().length(3).nullable().optional(),
+  daily_budget: z.number().min(0).nullable().optional(),
+  fallback_model_id: z.string().nullable().optional(),
+  actor: actorSchema,
+});
+
+const aiModelPatchSchema = z.object({
+  input_price_per_1m: z.number().min(0).nullable().optional(),
+  output_price_per_1m: z.number().min(0).nullable().optional(),
+  currency_code: z.string().length(3).nullable().optional(),
+  daily_budget: z.number().min(0).nullable().optional(),
+  status: z.string().nullable().optional(),
+  capability: z.enum(['chat', 'embedding', 'video']).nullable().optional(),
+  fallback_model_id: z.string().nullable().optional(),
+  actor: actorSchema,
+});
+
+const aiModelKeyCreateSchema = z.object({
+  secret: z.string().min(8),
+  actor: actorSchema,
 });
 
 const sceneRouteUpsertSchema = z.object({
@@ -1857,6 +1895,55 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const { code } = request.params as { code: string };
     const { actor, via } = await requireVerifiedStaffActor(request, ['dictionary_admin']);
     return archiveDowngradeAction(options.pool, code, actor, via);
+  });
+
+  app.get('/api/admin/ai-models', async (request) => {
+    await resolvePlatformAdminViewActor(request);
+    return listAiModels(options.pool);
+  });
+
+  app.post('/api/admin/ai-models', async (request, reply) => {
+    const body = parseInput(aiModelCreateSchema, request.body);
+    const { actor } = await resolveDeclaredWriteActor(request, body.actor);
+    const created = await createAiModel(options.pool, body, actor);
+    return reply.code(201).send(created);
+  });
+
+  app.get('/api/admin/ai-models/hub-status', async (request) => {
+    await resolvePlatformAdminViewActor(request);
+    return aiModelsHubStatus();
+  });
+
+  app.post('/api/admin/ai-models/hub-sync', async (request) => {
+    await resolvePlatformAdminViewActor(request);
+    return syncAiModelsHub();
+  });
+
+  app.patch('/api/admin/ai-models/:model_id', async (request) => {
+    const body = parseInput(aiModelPatchSchema, request.body);
+    const { actor } = await resolveDeclaredWriteActor(request, body.actor);
+    const { model_id: modelId } = request.params as { model_id: string };
+    return patchAiModel(options.pool, modelId, body, actor);
+  });
+
+  app.get('/api/admin/ai-models/:model_id/keys', async (request) => {
+    const { model_id: modelId } = request.params as { model_id: string };
+    return listAiModelKeys(options.pool, modelId);
+  });
+
+  app.post('/api/admin/ai-models/:model_id/keys', async (request, reply) => {
+    const body = parseInput(aiModelKeyCreateSchema, request.body);
+    const { actor } = await resolveDeclaredWriteActor(request, body.actor);
+    const { model_id: modelId } = request.params as { model_id: string };
+    const created = await createAiModelKey(options.pool, modelId, body.secret, actor);
+    return reply.code(201).send(created);
+  });
+
+  app.post('/api/admin/ai-model-keys/:key_id/revoke', async (request) => {
+    const body = parseInput(actorOnlySchema, request.body);
+    const { actor } = await resolveDeclaredWriteActor(request, body.actor);
+    const { key_id: keyId } = request.params as { key_id: string };
+    return revokeAiModelKey(options.pool, keyId, actor);
   });
 
   app.get('/api/admin/ai-scene-routes', async (request) => {
