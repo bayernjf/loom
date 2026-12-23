@@ -206,6 +206,7 @@ import {
   resolveCluster, resumeAtom, reviveCandidate, supplementEvidence, suspendAtom, unfreezeAtom,
 } from './core/atom_actions.js';
 import { approveAdapterCandidate, rejectAdapterCandidate } from './core/adapter_actions.js';
+import { createAdapterCandidate, previewPlatformAdapter } from './core/adapter_preview.js';
 import { decideLawReview } from './core/law_actions.js';
 import { archivePwc, gatePwc, markPwcHot } from './core/pwc_actions.js';
 import { evaluatePwsReadiness } from './core/pws_actions.js';
@@ -338,6 +339,18 @@ const contentBaseConstraintsSchema = z.object({
     .regex(/^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})?$/)
     .nullable()
     .optional(),
+});
+
+const adapterPreviewSchema = z.object({
+  pws_snapshot_id: z.string(),
+  platform: z.string(),
+  slot_type: z.string(),
+  slot_id: z.string().nullable().optional(),
+  country: z.string().nullable().optional(),
+});
+
+const adapterCandidateCreateSchema = adapterPreviewSchema.extend({
+  actor: actorSchema,
 });
 
 const contentBaseRequestSchema = z.object({
@@ -2682,6 +2695,27 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   app.get('/api/product-spaces/:product_space_id/pws/readiness', async (request) => {
     const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
     return getPwsReadiness(options.pool, productSpaceId);
+  });
+
+  app.post('/api/admin/platform-adapter/preview', async (request) => {
+    const { actor } = await requireVerifiedStaffActor(request, ['operations']);
+    const body = parseInput(adapterPreviewSchema, request.body);
+    return previewPlatformAdapter(options.pool, {
+      pws_snapshot_id: body.pws_snapshot_id,
+      platform: body.platform,
+      slot_type: body.slot_type,
+      slot_id: body.slot_id ?? null,
+      country: body.country ?? null,
+      previewed_by: actor.id,
+    });
+  });
+
+  app.post('/api/admin/platform-adapter/candidates', async (request, reply) => {
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const body = parseInput(adapterCandidateCreateSchema, request.body);
+    const created = await createAdapterCandidate(options.pool, body, actor, via);
+    reply.code(201);
+    return created;
   });
 
   app.post('/api/admin/platform-adapter/candidates/:candidate_id/approve', async (request) => {
