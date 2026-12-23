@@ -224,6 +224,7 @@ import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, lis
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { assembleFcw, createFcwAssemblyTask, previewFcwAssembly } from './core/fcw_actions.js';
 import { deliverSkillRun } from './core/skill7_delivery.js';
+import { suggestAiSelect } from './core/ai_select.js';
 import { batchApproveSkillCandidates, decideSkillCandidate } from './core/skill7_actions.js';
 import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
 import { applyIntakeEvent, createIntake, opsDecideIntake, patchIntakeProfile, setIntakeTargetLanguages } from './core/intake_write.js';
@@ -348,6 +349,15 @@ export interface BuildAppOptions {
 const actorSchema = z.object({
   id: z.string().min(1),
   roles: z.array(z.string()).default([]),
+});
+
+const aiSelectSuggestSchema = z.object({
+  scene: z.enum(['PT-CONTENT-GOAL-PLAN', 'PT-STRUCT-MATCH', 'PT-TONE-STYLE', 'PT-CONTENT-GOAL-TAG']),
+  product_space_id: z.string().min(1),
+  slot_id: z.string().min(1).nullable().optional(),
+  goal: z.string().min(1).nullable().optional(),
+  body: z.string().min(1).nullable().optional(),
+  actor: actorSchema,
 });
 
 const skillCandidateDecisionSchema = z.object({
@@ -2798,6 +2808,13 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const body = parseInput(reviewWorkbenchBatchApproveSchema, request.body);
     const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
     return batchApproveSkillCandidates(options.pool, body.candidate_ids, body.reason, actor, via);
+  });
+
+  app.post('/api/ai-select/suggest', async (request, reply) => {
+    const body = parseInput(aiSelectSuggestSchema, request.body);
+    const result = await suggestAiSelect(options.pool, body);
+    reply.code(201);
+    return result;
   });
 
   app.post('/api/skill-candidates/:candidate_id/decision', async (request) => {
