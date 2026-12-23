@@ -223,7 +223,7 @@ import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask,
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
-import { createIntake, patchIntakeProfile, setIntakeTargetLanguages } from './core/intake_write.js';
+import { applyIntakeEvent, createIntake, opsDecideIntake, patchIntakeProfile, setIntakeTargetLanguages } from './core/intake_write.js';
 import { revokeFcw, revokePws } from './core/revoke_actions.js';
 import {
   approveBatch, approveCandidate, archiveAtom, deprecateAtom, freezeAtom, overrideRisk, rejectAtom,
@@ -3469,6 +3469,45 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       throw new AppError(404, 'intake not found');
     }
     return space;
+  });
+
+  app.post('/api/intakes/:intake_id/transitions', async (request) => {
+    const body = parseInput(
+      z.object({
+        event: z.string(),
+        actor: actorSchema,
+        category_pending_id: z.string().nullable().optional(),
+      }),
+      request.body,
+    );
+    const caller = await resolveClientOrStaffCaller(request, options.pool);
+    const { intake_id: intakeId } = request.params as { intake_id: string };
+    const row = await getIntake(options.pool, intakeId);
+    if (!row) throw new AppError(404, 'intake not found');
+    if (caller.tenantId !== null && row.tenant_id !== caller.tenantId) {
+      throw new AppError(404, 'intake not found');
+    }
+    return applyIntakeEvent(options.pool, intakeId, {
+      event: body.event,
+      category_pending_id: body.category_pending_id ?? null,
+      actor: caller.actor,
+      via: caller.via,
+    });
+  });
+
+  app.post('/api/intakes/:intake_id/ops-decision', async (request) => {
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const body = parseInput(
+      z.object({
+        decision: z.string(),
+        category_id: z.string().nullable().optional(),
+        category_pending_id: z.string().nullable().optional(),
+        actor: actorSchema,
+      }),
+      request.body,
+    );
+    const { intake_id: intakeId } = request.params as { intake_id: string };
+    return opsDecideIntake(options.pool, intakeId, body, actor, via);
   });
 
   app.patch('/api/intakes/:intake_id/profile', async (request) => {
