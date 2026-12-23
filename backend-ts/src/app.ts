@@ -219,7 +219,7 @@ import { buildAgentCard } from './core/a2a_card.js';
 import { handleJsonRpc } from './core/a2a_rpc.js';
 import { handleMcp } from './core/mcp.js';
 import { appendAudit } from './core/audit.js';
-import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, decideContent, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck, discardContent, setContentPublishInfo, submitLegacyContentCandidate } from './core/content_read.js';
+import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, decideContent, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck, discardContent, setContentPublishInfo, rejectVideoGenerationTask, attachVideoTaskToContent, submitLegacyContentCandidate } from './core/content_read.js';
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { assembleFcw, createFcwAssemblyTask, previewFcwAssembly } from './core/fcw_actions.js';
@@ -345,6 +345,10 @@ export interface BuildAppOptions {
 const actorSchema = z.object({
   id: z.string().min(1),
   roles: z.array(z.string()).default([]),
+});
+
+const videoTaskRejectSchema = z.object({
+  reason: z.string().min(1).max(2000),
 });
 
 const fcwAssemblyManualSchema = z.object({
@@ -3908,6 +3912,19 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     });
     const recheck = await scriptRecheck(options.pool, result.contentId);
     return { ...result.segment, needs_regen: result.needs_regen, script_recheck: recheck };
+  });
+
+  app.post('/api/admin/video-generation-tasks/:task_id/reject', async (request) => {
+    const { task_id: taskId } = request.params as { task_id: string };
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const body = parseInput(videoTaskRejectSchema, request.body);
+    return rejectVideoGenerationTask(options.pool, taskId, body.reason, actor, via);
+  });
+
+  app.post('/api/admin/video-generation-tasks/:task_id/attach-to-content', async (request) => {
+    const { task_id: taskId } = request.params as { task_id: string };
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    return attachVideoTaskToContent(options.pool, taskId, actor, via);
   });
 
   app.post('/api/admin/content/:content_id/video-objects', async (request, reply) => {

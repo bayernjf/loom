@@ -784,3 +784,119 @@ export async function setContentPublishInfo(
   if (!updated) throw new AppError(404, 'content not found');
   return updated.view;
 }
+
+export async function rejectVideoGenerationTask(
+  pool: Pool,
+  taskId: string,
+  reason: string,
+  actor: { id: string; roles: string[] },
+  via: 'staff_token' | 'declared',
+) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query<{ status: string; content_id: string; tenant_id: string }>(
+      'SELECT status, content_id, tenant_id FROM video_generation_tasks WHERE task_id = $1 FOR UPDATE',
+      [taskId],
+    );
+    const task = found.rows[0];
+    if (!task) throw new AppError(404, taskId);
+    if (task.status !== 'pending_approval') {
+      throw new AppError(409, `task ${taskId} is ${task.status}, expected pending_approval`);
+    }
+    if (!reason || !reason.trim()) throw new AppError(422, 'reason is required');
+    const trimmed = reason.trim().slice(0, 2000);
+    await client.query(
+      `UPDATE video_generation_tasks
+          SET status = 'rejected', error = $2, updated_at = now(), finished_at = now()
+        WHERE task_id = $1`,
+      [taskId, trimmed],
+    );
+    await appendAudit(client, {
+      tenantId: task.tenant_id,
+      actorId: actor.id,
+      actorRoles: actor.roles,
+      via,
+      action: 'video_task.reject',
+      entityType: 'video_generation_task',
+      entityId: taskId,
+      detail: { content_id: task.content_id, reason: trimmed },
+    });
+    const updated = await client.query<VideoTaskRow>(
+      `SELECT ${VIDEO_TASK_COLUMNS} FROM video_generation_tasks WHERE task_id = $1`,
+      [taskId],
+    );
+    await client.query('COMMIT');
+    return videoTaskView(updated.rows[0]!);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function attachVideoTaskToContent(
+  pool: Pool,
+  taskId: string,
+  actor: { id: string; roles: string[] },
+  via: 'staff_token' | 'declared',
+) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query<{
+      status: string; url: string | null; content_id: string; final_id: string; tenant_id: string;
+    }>(
+      `SELECT status, url, content_id, final_id, tenant_id
+         FROM video_generation_tasks WHERE task_id = $1 FOR UPDATE`,
+      [taskId],
+    );
+    const task = found.rows[0];
+    if (!task) throw new AppError(404, taskId);
+    if (task.status !== 'completed' || !task.url) {
+      throw new AppError(
+        409,
+        `only a completed task with a url can be attached to content, current status=${task.status}`,
+      );
+    }
+    const contentResult = await client.query<{ body: string | null }>(
+      'SELECT body FROM content_products WHERE content_id = $1 FOR UPDATE',
+      [task.content_id],
+    );
+    const content = contentResult.rows[0];
+    if (!content) throw new AppError(409, `content ${task.content_id} not found for attach`);
+    if (content.body !== task.url) {
+      await client.query(
+        'UPDATE content_products SET body = $2, updated_at = now() WHERE content_id = $1',
+        [task.content_id, task.url],
+      );
+      await appendAudit(client, {
+        tenantId: task.tenant_id,
+        actorId: actor.id,
+        actorRoles: actor.roles,
+        via,
+        action: 'video_task.attached_to_content',
+        entityType: 'video_generation_task',
+        entityId: taskId,
+        detail: {
+          content_id: task.content_id,
+          final_id: task.final_id,
+          before_body: content.body,
+          url: task.url,
+        },
+      });
+    }
+    const updated = await client.query<VideoTaskRow>(
+      `SELECT ${VIDEO_TASK_COLUMNS} FROM video_generation_tasks WHERE task_id = $1`,
+      [taskId],
+    );
+    await client.query('COMMIT');
+    return videoTaskView(updated.rows[0]!);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
