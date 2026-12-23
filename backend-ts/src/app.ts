@@ -172,6 +172,7 @@ import {
   archiveAtom, deprecateAtom, freezeAtom, overrideRisk, rejectAtom, rejectCandidate,
   resolveCluster, resumeAtom, reviveCandidate, supplementEvidence, suspendAtom, unfreezeAtom,
 } from './core/atom_actions.js';
+import { approveAdapterCandidate, rejectAdapterCandidate } from './core/adapter_actions.js';
 import { decideFieldPoolGate, getCurrentFieldPool, getPwsReadiness, listPlatformAdapterCandidates, promoteG2Candidate, restoreFieldPoolDimension } from './core/product_read.js';
 import { listReviewWorkbenchCandidates } from './core/workbench_read.js';
 import { getCustomerEffectAnalytics } from './core/effects_analytics.js';
@@ -2438,6 +2439,20 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   app.get('/api/product-spaces/:product_space_id/pws/readiness', async (request) => {
     const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
     return getPwsReadiness(options.pool, productSpaceId);
+  });
+
+  app.post('/api/admin/platform-adapter/candidates/:candidate_id/approve', async (request) => {
+    const body = parseInput(z.object({ actor: actorSchema }), request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { candidate_id: candidateId } = request.params as { candidate_id: string };
+    return approveAdapterCandidate(options.pool, candidateId, actor, via);
+  });
+
+  app.post('/api/admin/platform-adapter/candidates/:candidate_id/reject', async (request) => {
+    const body = parseInput(z.object({ reason: z.string().min(1).max(512), actor: actorSchema }), request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { candidate_id: candidateId } = request.params as { candidate_id: string };
+    return rejectAdapterCandidate(options.pool, candidateId, body.reason, actor, via);
   });
 
   app.get('/api/admin/platform-adapter/candidates', async (request) => {
