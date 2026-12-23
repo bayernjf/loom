@@ -224,6 +224,7 @@ import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, lis
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
 import { applyIntakeEvent, createIntake, opsDecideIntake, patchIntakeProfile, setIntakeTargetLanguages } from './core/intake_write.js';
+import { resolveC7, submitC1Recognition } from './core/modeling_c1_c7.js';
 import { revokeFcw, revokePws } from './core/revoke_actions.js';
 import {
   approveBatch, approveCandidate, archiveAtom, deprecateAtom, freezeAtom, overrideRisk, rejectAtom,
@@ -354,6 +355,23 @@ const contentPublishInfoSchema = z.object({
 
 const contentDecisionSchema = z.object({
   reason: z.string().nullable().optional(),
+  actor: actorSchema,
+});
+
+const c1RecognitionSchema = z.object({
+  signals: z.record(z.string(), z.number()),
+  candidates: z
+    .array(z.object({ category_id: z.string(), conf: z.number().min(0).max(1) }))
+    .default([]),
+  industry: z.string().nullable().optional(),
+  category_pending_id: z.string().nullable().optional(),
+  actor: actorSchema,
+});
+
+const c7ResolveSchema = z.object({
+  category_id: z.string(),
+  required_fids: z.array(z.string()).default([]),
+  l4_proposals: z.array(z.record(z.string(), z.unknown())).default([]),
   actor: actorSchema,
 });
 
@@ -3493,6 +3511,18 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       actor: caller.actor,
       via: caller.via,
     });
+  });
+
+  app.post('/api/intakes/:intake_id/c1-recognition', async (request) => {
+    const body = parseInput(c1RecognitionSchema, request.body);
+    const { intake_id: intakeId } = request.params as { intake_id: string };
+    return submitC1Recognition(options.pool, intakeId, body);
+  });
+
+  app.post('/api/intakes/:intake_id/c7-runs', async (request) => {
+    const body = parseInput(c7ResolveSchema, request.body);
+    const { intake_id: intakeId } = request.params as { intake_id: string };
+    return resolveC7(options.pool, intakeId, body);
   });
 
   app.post('/api/intakes/:intake_id/ops-decision', async (request) => {
