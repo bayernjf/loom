@@ -176,6 +176,7 @@ import {
 import { approveAdapterCandidate, rejectAdapterCandidate } from './core/adapter_actions.js';
 import { decideLawReview } from './core/law_actions.js';
 import { archivePwc, gatePwc, markPwcHot } from './core/pwc_actions.js';
+import { evaluatePwsReadiness } from './core/pws_actions.js';
 import { decideFieldPoolGate, getCurrentFieldPool, getPwsReadiness, listPlatformAdapterCandidates, promoteG2Candidate, restoreFieldPoolDimension } from './core/product_read.js';
 import { listReviewWorkbenchCandidates } from './core/workbench_read.js';
 import { getCustomerEffectAnalytics } from './core/effects_analytics.js';
@@ -2437,6 +2438,13 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
     const { pws_id: pwsId } = request.params as { pws_id: string };
     return revokePws(options.pool, pwsId, body.reason, { ...actor, via });
+  });
+
+  app.post('/api/product-spaces/:product_space_id/pws/evaluate', async (request) => {
+    const body = parseInput(z.object({ actor: actorSchema }), request.body);
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    return evaluatePwsReadiness(options.pool, productSpaceId, actor, via);
   });
 
   app.get('/api/product-spaces/:product_space_id/pws/readiness', async (request) => {
