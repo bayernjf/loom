@@ -151,7 +151,7 @@ import {
 import { getImportJob, listImportJobs } from './core/imports.js';
 import { sweepDueOpsTodos } from './core/ops_tasks.js';
 import { buildAgentCard } from './core/a2a_card.js';
-import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, requireContentMachineKey } from './core/content_read.js';
+import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, requireContentMachineKey, scriptRecheck } from './core/content_read.js';
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
@@ -159,9 +159,12 @@ import { getCurrentFieldPool, getPwsReadiness, listPlatformAdapterCandidates } f
 import { listReviewWorkbenchCandidates } from './core/workbench_read.js';
 import { getCustomerEffectAnalytics } from './core/effects_analytics.js';
 import {
+  archiveAdminWordlist,
+  createAdminWordlist,
   getCcrDetail,
   getComplianceOverview,
   listAdminWordlist,
+  updateAdminWordlist,
   listCcrHistory,
   listCustomerWordlist,
   listTenantLawReviews,
@@ -260,6 +263,19 @@ const clientKeyIssueSchema = z.object({
 });
 
 const revokeSchema = z.object({ actor: actorSchema });
+
+const wordlistItemSchema = z.object({
+  word: z.string().min(1),
+  level: z.enum(['critical', 'high']),
+  action: z.enum(['ban', 'downgrade']),
+  downgrade_target: z.string().nullable().optional(),
+  country: z.string().nullable().optional(),
+  industry: z.string().nullable().optional(),
+  layer: z.enum(['country', 'platform', 'base']).nullable().optional(),
+  effective_from: z.string().nullable().optional(),
+  effective_until: z.string().nullable().optional(),
+});
+const wordlistUpsertSchema = z.object({ item: wordlistItemSchema, actor: actorSchema });
 
 const configUpdateSchema = z.object({
   value: z.unknown(),
@@ -2316,6 +2332,23 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     return listAdminWordlist(options.pool, request.query as Record<string, unknown>);
   });
 
+  app.post('/api/admin/compliance-wordlist', async (request) => {
+    const body = parseInput(wordlistUpsertSchema, request.body);
+    return createAdminWordlist(options.pool, body.item, body.actor);
+  });
+
+  app.put('/api/admin/compliance-wordlist/:entry_id', async (request) => {
+    const body = parseInput(wordlistUpsertSchema, request.body);
+    const { entry_id: entryId } = request.params as { entry_id: string };
+    return updateAdminWordlist(options.pool, entryId, body.item, body.actor);
+  });
+
+  app.delete('/api/admin/compliance-wordlist/:entry_id', async (request) => {
+    const body = parseInput(actorOnlySchema, request.body);
+    const { entry_id: entryId } = request.params as { entry_id: string };
+    return archiveAdminWordlist(options.pool, entryId, body.actor);
+  });
+
   app.get('/api/effects/backfill/jobs', async (request) => {
     return listImportJobs(options.pool, request.query as Record<string, unknown>);
   });
@@ -2443,6 +2476,12 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const found = await getContent(options.pool, contentId);
     if (!found) throw new AppError(404, `content not found: ${contentId}`);
     return found.view;
+  });
+
+  app.get('/api/admin/content/:content_id/script-recheck', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    const { content_id: contentId } = request.params as { content_id: string };
+    return scriptRecheck(options.pool, contentId);
   });
 
   app.get('/api/admin/content/:content_id/video-segments', async (request) => {

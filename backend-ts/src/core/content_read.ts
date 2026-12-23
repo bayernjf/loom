@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import { AppError } from '../errors.js';
 import { verifyAgentKey } from './api_keys.js';
 import { parseBearer } from './staff_auth.js';
+import { activeWordlistEntries, evaluateCcr } from './compliance_read.js';
 
 const QUALITY_THRESHOLD_KEY = 'content.ai_quality_threshold';
 
@@ -395,4 +396,81 @@ export async function getLegacyContentCandidate(pool: Pool, candidateId: string)
   const row = result.rows[0];
   if (!row) throw new AppError(404, 'content candidate not found');
   return legacyCandidateView(row);
+}
+
+function extractScriptStrings(value: unknown, out: string[]): void {
+  if (typeof value === 'string') {
+    if (value.trim()) out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const child of value) extractScriptStrings(child, out);
+  } else if (value && typeof value === 'object') {
+    for (const child of Object.values(value as Record<string, unknown>)) {
+      extractScriptStrings(child, out);
+    }
+  }
+}
+
+function scriptEmpty(contentId: string, detail: string, finalId: string | null = null) {
+  return {
+    content_id: contentId,
+    final_id: finalId,
+    text_present: false,
+    detail,
+    text_length: 0,
+    status: null,
+    block_required: false,
+    bans: [],
+    downgrades: [],
+  };
+}
+
+export async function scriptRecheck(pool: Pool, contentId: string) {
+  const contentRes = await pool.query<{
+    content_id: string; final_id: string | null; product_space_id: string; country: string | null;
+  }>(
+    'SELECT content_id, final_id, product_space_id, country FROM content_products WHERE content_id = $1',
+    [contentId],
+  );
+  const content = contentRes.rows[0];
+  if (!content) throw new AppError(404, `content not found: ${contentId}`);
+  if (!content.final_id) return scriptEmpty(contentId, 'not_issued');
+  const fcwRes = await pool.query<{ cep_package_id: string | null }>(
+    'SELECT cep_package_id FROM final_content_whitelists WHERE final_id = $1',
+    [content.final_id],
+  );
+  if (!fcwRes.rows[0]) return scriptEmpty(contentId, 'fcw_missing', content.final_id);
+  const packageId = fcwRes.rows[0].cep_package_id;
+  if (!packageId) return scriptEmpty(contentId, 'no_script_payload', content.final_id);
+  const pkgRes = await pool.query<{ payload: unknown }>(
+    'SELECT payload FROM packages WHERE package_id = $1',
+    [packageId],
+  );
+  const payload = pkgRes.rows[0]?.payload;
+  if (!payload || typeof payload !== 'object') {
+    return scriptEmpty(contentId, 'no_script_payload', content.final_id);
+  }
+  const strings: string[] = [];
+  extractScriptStrings(payload, strings);
+  const textBlob = strings.join('\n');
+  if (!textBlob.trim()) return scriptEmpty(contentId, 'no_script_text', content.final_id);
+  const psRes = await pool.query<{ industry_tag: string | null }>(
+    'SELECT industry_tag FROM product_spaces WHERE product_space_id = $1',
+    [content.product_space_id],
+  );
+  const industry = psRes.rows[0]?.industry_tag ?? null;
+  const now = new Date();
+  const entries = (await activeWordlistEntries(pool, industry, now)).filter(
+    (e) => e.country === null || e.country === content.country,
+  );
+  const result = evaluateCcr(entries, textBlob);
+  return {
+    content_id: contentId,
+    final_id: content.final_id,
+    text_present: true,
+    text_length: textBlob.length,
+    status: result.status,
+    block_required: result.block_required,
+    bans: result.bans,
+    downgrades: result.downgrades,
+  };
 }
