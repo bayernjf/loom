@@ -568,3 +568,106 @@ export async function decideContent(
   if (!updated) throw new AppError(404, 'content not found');
   return updated.view;
 }
+
+export async function discardContent(
+  pool: Pool,
+  contentId: string,
+  reason: string,
+  actor: { id: string; roles: string[] },
+  via: 'staff_token' | 'declared',
+) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query<{ status: string; final_id: string; language: string; kind: string; tenant_id: string }>(
+      'SELECT status, final_id, language, kind, tenant_id FROM content_products WHERE content_id = $1 FOR UPDATE',
+      [contentId],
+    );
+    const row = found.rows[0];
+    if (!row) throw new AppError(404, 'content not found');
+    if (!['review', 'revising', 'rejected'].includes(row.status)) {
+      throw new AppError(409, 'content state does not allow discard');
+    }
+    if (!reason || !reason.trim()) throw new AppError(422, 'discard requires a non-empty reason');
+    await client.query(
+      "UPDATE content_products SET status = 'discarded', discard_reason = $2, updated_at = now() WHERE content_id = $1",
+      [contentId, reason],
+    );
+    await appendAudit(client, {
+      tenantId: row.tenant_id,
+      actorId: actor.id,
+      actorRoles: actor.roles,
+      via,
+      action: 'content.discarded',
+      entityType: 'content_product',
+      entityId: contentId,
+      detail: { final_id: row.final_id, language: row.language, kind: row.kind, reason },
+    });
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+  const updated = await getContent(pool, contentId);
+  if (!updated) throw new AppError(404, 'content not found');
+  return updated.view;
+}
+
+export async function setContentPublishInfo(
+  pool: Pool,
+  contentId: string,
+  input: { url: string; platform_post_id?: string | null | undefined },
+  actor: { id: string; roles: string[] },
+  via: 'staff_token' | 'declared',
+) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query<{
+      status: string; final_id: string; language: string; kind: string; tenant_id: string;
+      published_at: Date | null; platform_post_id: string | null;
+    }>(
+      `SELECT status, final_id, language, kind, tenant_id, published_at, platform_post_id
+         FROM content_products WHERE content_id = $1 FOR UPDATE`,
+      [contentId],
+    );
+    const row = found.rows[0];
+    if (!row) throw new AppError(404, 'content not found');
+    if (row.status !== 'ready_for_publish') {
+      throw new AppError(409, 'publish info only accepted for ready-to-publish content');
+    }
+    if (!input.url || !input.url.trim()) throw new AppError(422, 'publish url must not be empty');
+    const url = input.url.trim();
+    const postId = input.platform_post_id === undefined ? row.platform_post_id
+      : input.platform_post_id === null ? null
+      : input.platform_post_id.trim() || null;
+    await client.query(
+      `UPDATE content_products
+          SET published_url = $2, platform_post_id = $3,
+              published_at = COALESCE(published_at, now()), updated_at = now()
+        WHERE content_id = $1`,
+      [contentId, url, postId],
+    );
+    await appendAudit(client, {
+      tenantId: row.tenant_id,
+      actorId: actor.id,
+      actorRoles: actor.roles,
+      via,
+      action: 'content.publish_info_set',
+      entityType: 'content_product',
+      entityId: contentId,
+      detail: { final_id: row.final_id, language: row.language, kind: row.kind, url, platform_post_id: postId },
+    });
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+  const updated = await getContent(pool, contentId);
+  if (!updated) throw new AppError(404, 'content not found');
+  return updated.view;
+}

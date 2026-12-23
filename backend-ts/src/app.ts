@@ -162,7 +162,7 @@ import {
 import { getImportJob, listImportJobs } from './core/imports.js';
 import { sweepDueOpsTodos } from './core/ops_tasks.js';
 import { buildAgentCard } from './core/a2a_card.js';
-import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, decideContent, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck } from './core/content_read.js';
+import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, decideContent, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck, discardContent, setContentPublishInfo } from './core/content_read.js';
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
@@ -271,6 +271,17 @@ export interface BuildAppOptions {
 const actorSchema = z.object({
   id: z.string().min(1),
   roles: z.array(z.string()).default([]),
+});
+
+const contentDiscardSchema = z.object({
+  reason: z.string().min(1).max(500),
+  actor: actorSchema,
+});
+
+const contentPublishInfoSchema = z.object({
+  url: z.string().min(1).max(1000),
+  platform_post_id: z.string().max(128).nullable().optional(),
+  actor: actorSchema,
 });
 
 const contentDecisionSchema = z.object({
@@ -2912,6 +2923,21 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const { content_id: contentId } = request.params as { content_id: string };
     const body = parseInput(contentDecisionSchema, request.body);
     return decideContent(options.pool, contentId, String(query.tenant_id), 'reject', body.reason);
+  });
+
+  app.post('/api/content/:content_id/discard', async (request) => {
+    const query = request.query as Record<string, unknown>;
+    const { content_id: contentId } = request.params as { content_id: string };
+    const body = parseInput(contentDiscardSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    return discardContent(options.pool, contentId, body.reason, actor, via);
+  });
+
+  app.put('/api/admin/content/:content_id/publish-info', async (request) => {
+    const { content_id: contentId } = request.params as { content_id: string };
+    const body = parseInput(contentPublishInfoSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    return setContentPublishInfo(options.pool, contentId, body, actor, via);
   });
 
   app.get('/api/content/:content_id', async (request) => {
