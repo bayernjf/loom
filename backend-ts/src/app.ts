@@ -222,6 +222,7 @@ import { appendAudit } from './core/audit.js';
 import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, decideContent, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck, discardContent, setContentPublishInfo, submitLegacyContentCandidate } from './core/content_read.js';
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
+import { assembleFcw, createFcwAssemblyTask, previewFcwAssembly } from './core/fcw_actions.js';
 import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
 import { applyIntakeEvent, createIntake, opsDecideIntake, patchIntakeProfile, setIntakeTargetLanguages } from './core/intake_write.js';
 import { resolveC7, submitC1Recognition } from './core/modeling_c1_c7.js';
@@ -344,6 +345,27 @@ export interface BuildAppOptions {
 const actorSchema = z.object({
   id: z.string().min(1),
   roles: z.array(z.string()).default([]),
+});
+
+const fcwAssemblyManualSchema = z.object({
+  product_space_id: z.string().min(1),
+  pws_id: z.string().nullable().optional(),
+  platform: z.string().min(1),
+  slot_id: z.string().min(1),
+  goal: z.string().min(1),
+  country: z.string().nullable().optional(),
+  actor: actorSchema,
+});
+
+const fcwAssemblyTaskSchema = z.object({
+  product_space_id: z.string().min(1),
+  pws_id: z.string().nullable().optional(),
+  platform: z.string().min(1),
+  goal: z.string().min(1),
+  country: z.string().nullable().optional(),
+  count: z.number().int().min(1).max(200),
+  slot_ids: z.array(z.string()).nullable().optional(),
+  actor: actorSchema,
 });
 
 const contentDiscardSchema = z.object({
@@ -2806,6 +2828,25 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       request.query as Record<string, unknown>,
     );
     reply.code(200).headers(result.headers).type(result.contentType).send(result.body);
+  });
+
+  app.post('/api/fcw/assemble/preview', async (request) => {
+    const { actor } = await requireVerifiedStaffActor(request, ['operations']);
+    const body = parseInput(fcwAssemblyManualSchema, request.body);
+    return previewFcwAssembly(options.pool, body);
+  });
+
+  app.post('/api/fcw/assemble', async (request) => {
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const body = parseInput(fcwAssemblyManualSchema, request.body);
+    return assembleFcw(options.pool, body, actor, via);
+  });
+
+  app.post('/api/fcw/assembly-tasks', async (request, reply) => {
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const body = parseInput(fcwAssemblyTaskSchema, request.body);
+    reply.status(201);
+    return createFcwAssemblyTask(options.pool, body, actor, via);
   });
 
   app.get('/api/fcw', async (request) => {
