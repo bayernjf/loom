@@ -106,6 +106,12 @@ import {
   setTargetLanguages,
 } from './core/product_space_config.js';
 import {
+  getPromptVersion,
+  listPromptVersions,
+  listPrompts,
+  publishPrompt,
+} from './core/skill_prompts.js';
+import {
   archivePackage,
   createPackage,
   listPackages,
@@ -511,6 +517,13 @@ const packageCreateSchema = z.object({
 const packageUpdateSchema = z.object({
   payload: z.record(z.string(), z.unknown()),
   conf: z.number().min(0).max(1).nullable().optional(),
+  actor: actorSchema,
+});
+
+const promptPublishSchema = z.object({
+  template: z.string().min(1),
+  change_note: z.string().nullable().optional(),
+  variables: z.record(z.string(), z.unknown()).default({}),
   actor: actorSchema,
 });
 
@@ -1830,6 +1843,44 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   app.get('/api/admin/packages/reuse-pending', async (request) => {
     await resolveOpsAdminViewActor(request);
     return listReusePending(options.pool);
+  });
+
+  app.get('/api/admin/skill-prompts', async (request) => {
+    await resolvePlatformAdminViewActor(request);
+    return listPrompts(options.pool);
+  });
+
+  app.post('/api/admin/skill-prompts/:skill_id/versions', async (request, reply) => {
+    const body = parseInput(promptPublishSchema, request.body);
+    const { skill_id: skillId } = request.params as { skill_id: string };
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    if (!actor.roles.includes('platform_admin')) {
+      throw new AppError(403, 'requires one of roles: platform_admin');
+    }
+    const created = await publishPrompt(
+      options.pool,
+      skillId,
+      {
+        template: body.template,
+        change_note: body.change_note,
+        variables: body.variables,
+      },
+      actor,
+      via,
+    );
+    return reply.code(201).send(created);
+  });
+
+  app.get('/api/admin/skill-prompts/:skill_id/versions', async (request) => {
+    await resolvePlatformAdminViewActor(request);
+    const { skill_id: skillId } = request.params as { skill_id: string };
+    return listPromptVersions(options.pool, skillId);
+  });
+
+  app.get('/api/admin/skill-prompts/:skill_id/versions/:version', async (request) => {
+    await resolvePlatformAdminViewActor(request);
+    const { skill_id: skillId, version } = request.params as { skill_id: string; version: string };
+    return getPromptVersion(options.pool, skillId, version);
   });
 
   app.get('/api/admin/agent-keys', async (request) => {
