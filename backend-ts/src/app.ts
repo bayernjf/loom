@@ -10,6 +10,7 @@ import {
   listAgentKeys,
   revokeAgentKey,
   toAgentKeyView,
+  verifyAgentKey,
 } from './core/api_keys.js';
 import {
   isClientToken,
@@ -162,6 +163,8 @@ import {
 import { getImportJob, listImportJobs } from './core/imports.js';
 import { sweepDueOpsTodos } from './core/ops_tasks.js';
 import { buildAgentCard } from './core/a2a_card.js';
+import { handleJsonRpc } from './core/a2a_rpc.js';
+import { appendAudit } from './core/audit.js';
 import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, decideContent, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck, discardContent, setContentPublishInfo } from './core/content_read.js';
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
@@ -2733,6 +2736,66 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       return buildAgentCard(options.publicBaseUrl ?? loadConfig().publicBaseUrl);
     });
   }
+
+  app.post('/api/a2a/tasks', async (request, reply) => {
+    const token = parseBearer(request.headers.authorization ?? null);
+    const key = token ? await verifyAgentKey(options.pool, token) : null;
+    if (!key) throw new AppError(401, 'invalid or revoked agent API key');
+    const payload = request.body && typeof request.body === 'object' ? (request.body as Record<string, unknown>) : {};
+    const auditTask = async (response: Record<string, unknown>) => {
+      const result = response.result as Record<string, unknown> | undefined;
+      if (!result || result.kind !== 'task') return;
+      const artifacts = Array.isArray(result.artifacts) ? result.artifacts : [];
+      const firstArtifact = artifacts[0] as Record<string, unknown> | undefined;
+      const parts = firstArtifact && Array.isArray(firstArtifact.parts) ? firstArtifact.parts : [];
+      const firstPart = parts[0] as Record<string, unknown> | undefined;
+      const data = firstPart && firstPart.data && typeof firstPart.data === 'object' ? firstPart.data as Record<string, unknown> : {};
+      const status = result.status as Record<string, unknown> | undefined;
+      const metadata = result.metadata as Record<string, unknown> | null | undefined;
+      const client = await options.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await appendAudit(client, {
+          tenantId: '_platform',
+          actorId: key.keyId,
+          actorRoles: null,
+          via: 'agent_key',
+          action: 'a2a.task',
+          entityType: 'a2a_task',
+          entityId: String(result.id),
+          detail: {
+            agent_key: key.name,
+            skill: data.skill ?? null,
+            state: status?.state ?? null,
+            run_id: metadata?.['x-zeus-runId'] ?? null,
+          },
+        });
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    };
+    if (payload.method === 'tasks/sendSubscribe') {
+      const events: Record<string, unknown>[] = [];
+      const response = handleJsonRpc(payload, (event) => { events.push(event); });
+      let body = '';
+      for (const event of events) {
+        body += `data: ${JSON.stringify({ jsonrpc: '2.0', id: payload.id ?? null, result: event })}\n\n`;
+      }
+      body += `data: ${JSON.stringify(response)}\n\n`;
+      await auditTask(response);
+      reply.header('Content-Type', 'text/event-stream');
+      reply.header('Cache-Control', 'no-store');
+      reply.header('X-Accel-Buffering', 'no');
+      return body;
+    }
+    const response = handleJsonRpc(payload);
+    await auditTask(response);
+    return response;
+  });
 
   app.post('/api/intakes', async (request, reply) => {
     const body = parseInput(z.object({
