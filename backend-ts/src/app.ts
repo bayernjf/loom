@@ -162,7 +162,7 @@ import {
 import { getImportJob, listImportJobs } from './core/imports.js';
 import { sweepDueOpsTodos } from './core/ops_tasks.js';
 import { buildAgentCard } from './core/a2a_card.js';
-import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck } from './core/content_read.js';
+import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, decideContent, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck } from './core/content_read.js';
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
@@ -271,6 +271,11 @@ export interface BuildAppOptions {
 const actorSchema = z.object({
   id: z.string().min(1),
   roles: z.array(z.string()).default([]),
+});
+
+const contentDecisionSchema = z.object({
+  reason: z.string().nullable().optional(),
+  actor: actorSchema,
 });
 
 const reviewLegacyContentSchema = z.object({
@@ -2891,6 +2896,22 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     await resolveClientTenant(request, options.pool);
     const query = request.query as Record<string, unknown>;
     return listTenantContent(options.pool, String(query.tenant_id));
+  });
+
+  app.post('/api/content/:content_id/approve', async (request) => {
+    await resolveClientTenant(request, options.pool);
+    const query = request.query as Record<string, unknown>;
+    const { content_id: contentId } = request.params as { content_id: string };
+    parseInput(contentDecisionSchema, request.body);
+    return decideContent(options.pool, contentId, String(query.tenant_id), 'approve', null);
+  });
+
+  app.post('/api/content/:content_id/reject', async (request) => {
+    await resolveClientTenant(request, options.pool);
+    const query = request.query as Record<string, unknown>;
+    const { content_id: contentId } = request.params as { content_id: string };
+    const body = parseInput(contentDecisionSchema, request.body);
+    return decideContent(options.pool, contentId, String(query.tenant_id), 'reject', body.reason);
   });
 
   app.get('/api/content/:content_id', async (request) => {

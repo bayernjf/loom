@@ -523,3 +523,48 @@ export async function reviewLegacyContentCandidate(
     client.release();
   }
 }
+
+export async function decideContent(
+  pool: Pool,
+  contentId: string,
+  tenantId: string,
+  decision: 'approve' | 'reject',
+  reason: string | null | undefined,
+) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query<{ status: string }>(
+      'SELECT status FROM content_products WHERE content_id = $1 AND tenant_id = $2 FOR UPDATE',
+      [contentId, tenantId],
+    );
+    const row = found.rows[0];
+    if (!row) throw new AppError(404, 'content not found');
+    if (decision === 'reject' && (!reason || !reason.trim())) {
+      throw new AppError(422, 'reject requires a non-empty reason');
+    }
+    if (row.status !== 'review') {
+      throw new AppError(409, 'content state does not allow this operation');
+    }
+    if (decision === 'approve') {
+      await client.query(
+        "UPDATE content_products SET status = 'ready_for_publish', updated_at = now() WHERE content_id = $1",
+        [contentId],
+      );
+    } else {
+      await client.query(
+        "UPDATE content_products SET status = 'rejected', reject_reason = $2, updated_at = now() WHERE content_id = $1",
+        [contentId, reason],
+      );
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+  const updated = await getContent(pool, contentId, tenantId);
+  if (!updated) throw new AppError(404, 'content not found');
+  return updated.view;
+}
