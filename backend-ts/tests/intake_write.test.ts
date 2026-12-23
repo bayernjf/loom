@@ -121,4 +121,64 @@ describe('intake profile and target language writes', () => {
     });
     expect(wrongTenant.statusCode).toBe(401);
   });
+
+  it('creates draft intakes for registered tenants with caller scoping', async () => {
+    const activeTenant = `zz-iw-active-${suffix}`;
+    const pausedTenant = `zz-iw-paused-${suffix}`;
+    await pool.query(
+      `INSERT INTO tenants (tenant_id, name, status, detail) VALUES ($1, 'Active', 'active', '{}'::jsonb),
+       ($2, 'Paused', 'paused', '{}'::jsonb), ($3, 'Owner', 'active', '{}'::jsonb)`,
+      [activeTenant, pausedTenant, tenantId],
+    );
+    try {
+      const wrongTenant = await app.inject({
+        method: 'POST', url: '/api/intakes', headers,
+        payload: { tenant_id: activeTenant, profile: {} },
+      });
+      expect(wrongTenant.statusCode).toBe(401);
+
+      const created = await app.inject({
+        method: 'POST', url: '/api/intakes', headers,
+        payload: { tenant_id: tenantId, profile: { product_name: 'Created' } },
+      });
+      expect(created.statusCode).toBe(201);
+      const createdBody = created.json() as { intake_id: string; status: string; profile: Record<string, string> };
+      expect(createdBody).toMatchObject({ tenant_id: tenantId, status: 'draft', profile: { product_name: 'Created' } });
+      const audit = await pool.query<{ actor_id: string | null }>(
+        `SELECT actor_id FROM audit_logs WHERE entity_id = $1 AND action = 'intake.create'`, [createdBody.intake_id],
+      );
+      expect(audit.rows[0]?.actor_id).toBeNull();
+      await pool.query('DELETE FROM product_intake_applications WHERE intake_id = $1', [createdBody.intake_id]);
+
+      const staffKey = `loom_staff_${randomBytes(24).toString('base64url')}`;
+      await pool.query(
+        `INSERT INTO staff_api_keys (key_id, staff_id, staff_name, roles, key_hash, key_prefix)
+         VALUES ($1, 'zz-ops-iw', 'ZZ Ops', '["operations"]'::jsonb, $2, $3)`,
+        [randomUUID(), hashKey(staffKey), staffKey.slice(0, 20)],
+      );
+      const staffAuth = { authorization: `Bearer ${staffKey}` };
+      const missing = await app.inject({
+        method: 'POST', url: '/api/intakes', headers: staffAuth,
+        payload: { tenant_id: `zz-missing-${suffix}`, profile: {} },
+      });
+      expect(missing.statusCode).toBe(404);
+      const paused = await app.inject({
+        method: 'POST', url: '/api/intakes', headers: staffAuth,
+        payload: { tenant_id: pausedTenant, profile: {} },
+      });
+      expect(paused.statusCode).toBe(409);
+      const staffCreated = await app.inject({
+        method: 'POST', url: '/api/intakes', headers: staffAuth,
+        payload: { tenant_id: activeTenant, profile: {} },
+      });
+      expect(staffCreated.statusCode).toBe(201);
+      await pool.query('DELETE FROM product_intake_applications WHERE tenant_id = $1', [activeTenant]);
+      await pool.query('DELETE FROM staff_api_keys WHERE staff_id = $1', ['zz-ops-iw']);
+    } finally {
+      await pool.query('DELETE FROM audit_logs WHERE tenant_id = ANY($1::varchar[])', [[activeTenant, pausedTenant]]);
+      await pool.query('DELETE FROM product_intake_applications WHERE tenant_id = ANY($1::varchar[])', [[activeTenant, pausedTenant]]);
+      await pool.query('DELETE FROM tenants WHERE tenant_id = ANY($1::varchar[])', [[activeTenant, pausedTenant, tenantId]]);
+      await pool.query('DELETE FROM staff_api_keys WHERE staff_id = $1', ['zz-ops-iw']);
+    }
+  });
 });

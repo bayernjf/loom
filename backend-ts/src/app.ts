@@ -166,7 +166,7 @@ import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask,
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { listAtomCandidates, listAtomClusterMembers, listAtoms, listG2Candidates, listPwcs } from './core/atom_condition.js';
-import { patchIntakeProfile, setIntakeTargetLanguages } from './core/intake_write.js';
+import { createIntake, patchIntakeProfile, setIntakeTargetLanguages } from './core/intake_write.js';
 import { revokeFcw, revokePws } from './core/revoke_actions.js';
 import {
   approveBatch, approveCandidate, archiveAtom, deprecateAtom, freezeAtom, overrideRisk, rejectAtom,
@@ -734,14 +734,14 @@ const NO_DUAL_CREDENTIAL = 'valid client or staff access token required (self-de
 async function resolveClientOrStaffCaller(
   request: FastifyRequest,
   pool: Pool,
-): Promise<{ actor: Actor; tenantId: string | null }> {
+): Promise<{ actor: Actor; tenantId: string | null; via: 'client_key' | 'staff_token' }> {
   const token = parseBearer(request.headers.authorization);
   const query = request.query as Record<string, unknown>;
   if (isClientToken(token)) {
     const tenantParam = typeof query.tenant_id === 'string' ? query.tenant_id : undefined;
     const row = await verifyClientKey(pool, token, tenantParam);
     if (!row) throw new AppError(401, NO_DUAL_CREDENTIAL);
-    return { actor: row.actor as Actor, tenantId: row.tenantId };
+    return { actor: row.actor as Actor, tenantId: row.tenantId, via: 'client_key' };
   }
   if (isStaffToken(token)) {
     const staff = await verifyStaffKey(pool, token);
@@ -750,7 +750,7 @@ async function resolveClientOrStaffCaller(
     if (!actor.roles.includes('operations') && !actor.roles.includes('platform_admin')) {
       throw new AppError(403, 'requires one of roles: operations, platform_admin');
     }
-    return { actor, tenantId: null };
+    return { actor, tenantId: null, via: 'staff_token' };
   }
   throw new AppError(401, NO_DUAL_CREDENTIAL);
 }
@@ -2695,6 +2695,16 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       return buildAgentCard(options.publicBaseUrl ?? loadConfig().publicBaseUrl);
     });
   }
+
+  app.post('/api/intakes', async (request, reply) => {
+    const body = parseInput(z.object({
+      tenant_id: z.string().min(1),
+      profile: z.record(z.string(), z.string()).default({}),
+    }), request.body);
+    const caller = await resolveClientOrStaffCaller(request, options.pool);
+    reply.status(201);
+    return createIntake(options.pool, body, caller, caller.via);
+  });
 
   app.get('/api/intakes', async (request) => {
     const caller = await resolveClientOrStaffCaller(request, options.pool);

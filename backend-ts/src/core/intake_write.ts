@@ -99,3 +99,39 @@ export async function setIntakeTargetLanguages(
     target_languages: stored,
   };
 }
+
+export async function createIntake(
+  pool: Pool,
+  input: { tenant_id: string; profile?: Record<string, string> | undefined },
+  caller: { actor: Actor; tenantId: string | null },
+  via: 'client_key' | 'staff_token',
+) {
+  if (caller.tenantId !== null && input.tenant_id !== caller.tenantId) {
+    throw new AppError(401, 'valid client access token for this tenant required (self-declared actor is not identity)');
+  }
+  const tenantRes = await pool.query<{ tenant_id: string; status: string }>(
+    `SELECT tenant_id, status FROM tenants WHERE tenant_id = $1`, [input.tenant_id],
+  );
+  const tenant = tenantRes.rows[0];
+  if (!tenant) throw new AppError(404, `tenant not found: ${input.tenant_id}`);
+  if (tenant.status === 'paused') throw new AppError(409, `tenant is paused: ${input.tenant_id}`);
+  const intakeId = randomUUID();
+  const profile = input.profile ?? {};
+  await pool.query(
+    `INSERT INTO product_intake_applications (intake_id, tenant_id, status, profile)
+     VALUES ($1, $2, 'draft', $3::jsonb)`,
+    [intakeId, input.tenant_id, JSON.stringify(profile)],
+  );
+  await pool.query(
+    `INSERT INTO audit_logs (id, tenant_id, actor_id, actor_roles, action, entity_type, entity_id, detail, created_at)
+     VALUES ($1, $2, NULL, NULL, 'intake.create', 'product_intake_application', $3, $4::jsonb, now())`,
+    [randomUUID(), input.tenant_id, intakeId, JSON.stringify({ _actor_via: via })],
+  );
+  return {
+    intake_id: intakeId,
+    tenant_id: input.tenant_id,
+    status: 'draft',
+    profile,
+    category_pending_id: null,
+  };
+}
