@@ -275,7 +275,7 @@ const actorSchema = z.object({
 
 const reviewLegacyContentSchema = z.object({
   decision: z.enum(['confirmed', 'modified', 'rejected']),
-  final_body: z.record(z.unknown()).nullable().optional(),
+  final_body: z.record(z.string(), z.unknown()).nullable().optional(),
   note: z.string().nullable().optional(),
   actor: actorSchema,
 });

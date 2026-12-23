@@ -479,7 +479,7 @@ export async function scriptRecheck(pool: Pool, contentId: string) {
 export async function reviewLegacyContentCandidate(
   pool: Pool,
   candidateId: string,
-  body: { decision: 'confirmed' | 'modified' | 'rejected'; final_body?: Record<string, unknown> | null; note?: string | null; actor: { id: string; roles: string[] } },
+  body: { decision: 'confirmed' | 'modified' | 'rejected'; final_body?: Record<string, unknown> | null | undefined; note?: string | null | undefined; actor: { id: string; roles: string[] } },
 ) {
   const client = await pool.connect();
   try {
@@ -515,7 +515,7 @@ export async function reviewLegacyContentCandidate(
       detail: { note: body.note ?? null },
     });
     await client.query('COMMIT');
-    return legacyCandidateView(updated.rows[0]);
+    return legacyCandidateView(updated.rows[0]!);
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;
