@@ -221,6 +221,7 @@ import { handleMcp } from './core/mcp.js';
 import { appendAudit } from './core/audit.js';
 import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, decideContent, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck, discardContent, setContentPublishInfo, reviseContent, rejectVideoGenerationTask, attachVideoTaskToContent, createVideoGenerationTask, approveVideoGenerationTask, syncVideoGenerationTask, submitLegacyContentCandidate } from './core/content_read.js';
 import { editContentBody } from './core/content_review.js';
+import { generateContent, regenerateContent } from './core/content_generation.js';
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { assembleFcw, createFcwAssemblyTask, previewFcwAssembly } from './core/fcw_actions.js';
@@ -432,6 +433,13 @@ const contentDiscardSchema = z.object({
 const contentPublishInfoSchema = z.object({
   url: z.string().min(1).max(1000),
   platform_post_id: z.string().max(128).nullable().optional(),
+  actor: actorSchema,
+});
+
+const contentGenerateSchema = z.object({
+  final_id: z.string().min(1),
+  kind: z.string().default('article'),
+  language: z.string().default('zh-CN'),
   actor: actorSchema,
 });
 
@@ -3936,6 +3944,21 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     await resolveClientTenant(request, options.pool);
     const query = request.query as Record<string, unknown>;
     return listTenantContent(options.pool, String(query.tenant_id));
+  });
+
+  app.post('/api/content/generate', async (request, reply) => {
+    const body = parseInput(contentGenerateSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const created = await generateContent(options.pool, body, actor, via);
+    reply.code(201);
+    return created;
+  });
+
+  app.post('/api/content/:content_id/regenerate', async (request) => {
+    const { content_id: contentId } = request.params as { content_id: string };
+    parseInput(contentDecisionSchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    return regenerateContent(options.pool, contentId, actor, via);
   });
 
   app.post('/api/content/:content_id/approve', async (request) => {

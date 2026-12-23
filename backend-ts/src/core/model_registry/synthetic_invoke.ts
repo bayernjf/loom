@@ -14,6 +14,24 @@ function buildOutput(scene: string, variables: Record<string, unknown>): Record<
     const content = String(variables.content ?? '');
     return { evidence: `AI 补证（synthetic）：${content} 系产品既有表达，可用于复核。` };
   }
+  if (scene === 'ARTICLE-GEN') {
+    const finalId = String(variables._final_id ?? '');
+    const goal = String(variables._goal ?? '');
+    const language = String(variables.language || 'zh-CN');
+    if (language !== 'zh-CN') {
+      return {
+        body: `synthetic article title (${goal || 'unspecified'})\nsynthetic ARTICLE-GEN placeholder body (final_id=${finalId}, goal=${goal}, language=${language})`,
+      };
+    }
+    return {
+      body: `synthetic 内容标题（${goal || '未指定目的'}）\nsynthetic ARTICLE-GEN 占位正文（final_id=${finalId}，goal=${goal}）`,
+    };
+  }
+  if (scene === 'VIDEO-GEN') {
+    const finalId = String(variables._final_id ?? '');
+    const language = String(variables.language || 'zh-CN');
+    return { video_ref: finalId ? `synthetic:video:${finalId}:${language}` : '' };
+  }
   if (scene === 'ARTICLE-QC') {
     const body = String(variables.body ?? '');
     if (body.includes('[LOW_QC]')) {
