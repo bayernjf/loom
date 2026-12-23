@@ -5,6 +5,7 @@ import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { ConfigInvalidationSubscriber } from './core/config_broadcast.js';
 import { ConfigCache, type ConfigCacheSource } from './core/config_cache.js';
+import type { LockRedisLike } from './core/leader_lock.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -57,6 +58,7 @@ async function main(): Promise<void> {
     staffAuthEnabled: config.staffAuthEnabled,
     configCache,
     configPublisher: config.configCacheBroadcastEnabled && subscriber ? redis : null,
+    lockRedis: redis as unknown as LockRedisLike,
     modelHub: config.modelHub,
   });
 

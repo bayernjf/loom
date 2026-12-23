@@ -201,7 +201,7 @@ export async function listCustomerWordlist(pool: Pool, query: Record<string, unk
   }));
 }
 
-interface AdminWordlistRow {
+export interface AdminWordlistRow {
   entry_id: string;
   word: string;
   level: string;
@@ -468,7 +468,7 @@ async function readyTodoDueDays(client: { query: Pool['query'] }): Promise<numbe
 }
 
 /** Q51: scan active frozen snapshots, draft FCWs and unpublished content for a wordlist entry. */
-async function rescanForEntry(client: { query: Pool['query'] }, entry: AdminWordlistRow): Promise<unknown[]> {
+export async function rescanForEntry(client: { query: Pool['query'] }, entry: AdminWordlistRow): Promise<unknown[]> {
   const now = new Date();
   if (entry.status !== 'active') return [];
   if (entry.effective_from && new Date(entry.effective_from) > now) return [];

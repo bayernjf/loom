@@ -24,6 +24,12 @@ export interface AppConfig {
   publicBaseUrl: string;
   videoUploadMaxBytes: number;
   mcpEnabled: boolean;
+  distributedLockEnabled: boolean;
+  discardPurgeEnabled: boolean;
+  discardPurgeBatch: number;
+  pcpWeeklyScanEnabled: boolean;
+  pcpAiRecalcEnabled: boolean;
+  videoRealEnabled: boolean;
   modelHub: ModelHubSsoConfig;
 }
 
@@ -55,6 +61,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     videoUploadMaxBytes: Number(env.LOOM_VIDEO_UPLOAD_MAX_BYTES ?? 500 * 1024 * 1024),
     mcpEnabled: ['1', 'true', 'yes', 'on'].includes(
       (env.LOOM_MCP_ENABLED ?? '').trim().toLowerCase(),
+    ),
+    distributedLockEnabled: ['1', 'true', 'yes', 'on'].includes(
+      (env.LOOM_DISTRIBUTED_LOCK_ENABLED ?? '').trim().toLowerCase(),
+    ),
+    discardPurgeEnabled: ['1', 'true', 'yes', 'on'].includes(
+      (env.LOOM_DISCARD_PURGE_ENABLED ?? '').trim().toLowerCase(),
+    ),
+    discardPurgeBatch: Number(env.LOOM_DISCARD_PURGE_BATCH ?? 200),
+    pcpWeeklyScanEnabled: ['1', 'true', 'yes', 'on'].includes(
+      (env.LOOM_PCP_WEEKLY_SCAN_ENABLED ?? '').trim().toLowerCase(),
+    ),
+    pcpAiRecalcEnabled: ['1', 'true', 'yes', 'on'].includes(
+      (env.LOOM_PCP_AI_RECALC_ENABLED ?? '').trim().toLowerCase(),
+    ),
+    videoRealEnabled: ['1', 'true', 'yes', 'on'].includes(
+      (env.LOOM_VIDEO_REAL_ENABLED ?? '').trim().toLowerCase(),
     ),
     modelHub: {
       enabled: ['1', 'true', 'yes', 'on'].includes(

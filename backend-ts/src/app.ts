@@ -190,6 +190,17 @@ import {
 } from './core/pws_read.js';
 import { getImportJob, listImportJobs } from './core/imports.js';
 import { sweepDueOpsTodos } from './core/ops_tasks.js';
+import {
+  acquireLeaderLease,
+  LockBackendError,
+  LockLost,
+  LockUnavailable,
+  SWEEP_LOCK,
+  type LeaderLease,
+  type LockRedisLike,
+} from './core/leader_lock.js';
+import { claimSweepTick, runSlaJobs, type SlaJobFlags } from './core/sla_runner.js';
+import { PLATFORM_ADMIN, requireAnyRole } from './core/rbac.js';
 import { buildAgentCard } from './core/a2a_card.js';
 import { handleJsonRpc } from './core/a2a_rpc.js';
 import { handleMcp } from './core/mcp.js';
@@ -298,6 +309,8 @@ export interface BuildAppOptions {
   redis?: { ping(): Promise<string> } | null;
   configCache?: ConfigCache;
   configPublisher?: ConfigPublisher | null;
+  lockRedis?: LockRedisLike | null;
+  slaJobs?: Partial<SlaJobFlags>;
   publicBaseUrl?: string;
   modelHub?: ModelHubSsoConfig;
   modelHubFetch?: typeof fetch;
@@ -1005,6 +1018,16 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   const videoUploadMaxBytes = options.videoUploadMaxBytes ?? baseConfig.videoUploadMaxBytes;
   const s3Bucket = options.s3Bucket ?? baseConfig.s3Bucket;
   const mcpEnabled = options.mcpEnabled ?? baseConfig.mcpEnabled;
+  const slaFlags: SlaJobFlags = {
+    discardPurgeEnabled:
+      options.slaJobs?.discardPurgeEnabled ?? baseConfig.discardPurgeEnabled,
+    discardPurgeBatch: options.slaJobs?.discardPurgeBatch ?? baseConfig.discardPurgeBatch,
+    pcpWeeklyScanEnabled:
+      options.slaJobs?.pcpWeeklyScanEnabled ?? baseConfig.pcpWeeklyScanEnabled,
+    pcpAiRecalcEnabled:
+      options.slaJobs?.pcpAiRecalcEnabled ?? baseConfig.pcpAiRecalcEnabled,
+    videoRealEnabled: options.slaJobs?.videoRealEnabled ?? baseConfig.videoRealEnabled,
+  };
   app.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, body, done) => {
     done(null, body);
   });
@@ -2495,6 +2518,60 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   app.get('/api/admin/sla/todos', async (request) => {
     await resolvePlatformAdminViewActor(request);
     return listSlaTodos(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.post('/api/admin/sla/run', async (request) => {
+    const body = parseInput(actorOnlySchema, request.body);
+    requireAnyRole(body.actor, PLATFORM_ADMIN);
+    let lease: LeaderLease | null = null;
+    if (baseConfig.distributedLockEnabled) {
+      try {
+        lease = await acquireLeaderLease(options.lockRedis, SWEEP_LOCK);
+      } catch (error) {
+        if (error instanceof LockUnavailable) throw new AppError(409, 'sweep already running');
+        if (error instanceof LockBackendError) {
+          throw new AppError(503, 'lock backend unavailable');
+        }
+        throw error;
+      }
+    }
+    try {
+      if (lease?.fence !== null && lease?.fence !== undefined) {
+        const outcome = await claimSweepTick(
+          options.pool,
+          SWEEP_LOCK,
+          lease.fence,
+          lease.ownerToken,
+        );
+        if (outcome === 'lost') {
+          throw new AppError(409, 'sweep aborted: tick claim held by a newer leader');
+        }
+      }
+      const fence = lease?.fence ?? null;
+      const commitGuard =
+        fence !== null
+          ? async (client: import('pg').PoolClient) => {
+              const result = await client.query(
+                `UPDATE sweep_tick_claims SET updated_at = now()
+                  WHERE lock_name = $1 AND fence = $2`,
+                [SWEEP_LOCK, fence],
+              );
+              return result.rowCount === 1;
+            }
+          : undefined;
+      const checkpoint = lease ? () => lease!.raiseIfLost() : undefined;
+      return await runSlaJobs(options.pool, slaFlags, {
+        ...(commitGuard ? { commitGuard } : {}),
+        ...(checkpoint ? { checkpoint } : {}),
+      });
+    } catch (error) {
+      if (error instanceof LockLost) {
+        throw new AppError(409, 'sweep aborted: leader lock lost mid-run');
+      }
+      throw error;
+    } finally {
+      await lease?.release();
+    }
   });
 
   app.get('/api/skill-runs', async (request) => {
