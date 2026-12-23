@@ -1,3 +1,14 @@
+export interface ModelHubSsoConfig {
+  enabled: boolean;
+  hubUrl: string;
+  hubPublicUrl: string;
+  projectToken: string;
+  clientId: string;
+  publicUrl: string;
+  sessionSecret: string;
+  roles: string[];
+}
+
 export interface AppConfig {
   databaseDsn: string;
   redisDsn: string;
@@ -11,6 +22,7 @@ export interface AppConfig {
   configCacheBroadcastEnabled: boolean;
   configCacheTtlMs: number;
   publicBaseUrl: string;
+  modelHub: ModelHubSsoConfig;
 }
 
 export function normalizeDatabaseDsn(dsn: string): string {
@@ -38,5 +50,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     ),
     configCacheTtlMs: Number(env.LOOM_CONFIG_CACHE_TTL_SECONDS ?? 300) * 1000,
     publicBaseUrl: (env.LOOM_PUBLIC_BASE_URL ?? '').trim().replace(/\/+$/, ''),
+    modelHub: {
+      enabled: ['1', 'true', 'yes', 'on'].includes(
+        (env.LOOM_MODEL_HUB_SSO_ENABLED ?? '').trim().toLowerCase(),
+      ),
+      hubUrl: (env.LOOM_MODEL_HUB_URL ?? 'http://127.0.0.1:8791').trim().replace(/\/+$/, ''),
+      hubPublicUrl: (env.LOOM_MODEL_HUB_SSO_HUB_PUBLIC_URL ?? '').trim().replace(/\/+$/, ''),
+      projectToken: (env.LOOM_MODEL_HUB_PROJECT_TOKEN ?? '').trim(),
+      clientId: (env.LOOM_MODEL_HUB_SSO_CLIENT_ID ?? 'loom').trim() || 'loom',
+      publicUrl: (env.LOOM_MODEL_HUB_PUBLIC_URL ?? 'http://127.0.0.1:8000').trim().replace(/\/+$/, ''),
+      sessionSecret: (env.LOOM_MODEL_HUB_SESSION_SECRET ?? '').trim(),
+      roles: (env.LOOM_MODEL_HUB_SSO_ROLES ?? 'platform_admin')
+        .split(',')
+        .map((role) => role.trim())
+        .filter(Boolean),
+    },
   };
 }

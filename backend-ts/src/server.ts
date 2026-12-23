@@ -57,6 +57,7 @@ async function main(): Promise<void> {
     staffAuthEnabled: config.staffAuthEnabled,
     configCache,
     configPublisher: config.configCacheBroadcastEnabled && subscriber ? redis : null,
+    modelHub: config.modelHub,
   });
 
   const shutdown = async () => {

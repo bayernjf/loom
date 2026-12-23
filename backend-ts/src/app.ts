@@ -1,10 +1,29 @@
+import { randomBytes } from 'node:crypto';
+
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import Fastify from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
 import { createDb } from './db.js';
-import { loadConfig } from './config.js';
+import { loadConfig, type ModelHubSsoConfig } from './config.js';
+import {
+  SESSION_COOKIE,
+  STATE_COOKIE,
+  STATE_TTL_SECONDS,
+  SESSION_TTL_SECONDS,
+  authorizeUrl,
+  createPkcePair,
+  decodeSession,
+  decodeState,
+  encodeSession,
+  encodeState,
+  exchangeCode,
+  hubSsoActor,
+  ModelHubAuthError,
+  parseCookies,
+  ssoEnabled,
+} from './core/model_hub_sso.js';
 import {
   issueAgentKey,
   listAgentKeys,
@@ -269,6 +288,8 @@ export interface BuildAppOptions {
   configCache?: ConfigCache;
   configPublisher?: ConfigPublisher | null;
   publicBaseUrl?: string;
+  modelHub?: ModelHubSsoConfig;
+  modelHubFetch?: typeof fetch;
 }
 
 const actorSchema = z.object({
@@ -748,7 +769,11 @@ function parseInput<T>(schema: z.ZodType<T>, input: unknown): T {
 async function staffActorFromRequest(
   request: FastifyRequest,
   pool: Pool,
+  modelHub: ModelHubSsoConfig = loadConfig().modelHub,
 ): Promise<{ actor: Actor; via: 'staff_token' } | null> {
+  const cookies = parseCookies(request.headers.cookie);
+  const hubActor = hubSsoActor(cookies[SESSION_COOKIE], modelHub);
+  if (hubActor) return { actor: hubActor, via: 'staff_token' };
   const token = parseBearer(request.headers.authorization);
   if (!isStaffToken(token)) return null;
   const staff = await verifyStaffKey(pool, token);
@@ -806,6 +831,7 @@ async function resolveReadActor(
   request: FastifyRequest,
   pool: Pool,
   staffAuthEnabled: boolean,
+  modelHub: ModelHubSsoConfig = loadConfig().modelHub,
 ): Promise<Actor> {
   const query = request.query as Record<string, unknown>;
   const declaredId = typeof query.actor_id === 'string' ? query.actor_id : '';
@@ -814,7 +840,7 @@ async function resolveReadActor(
   const declared: Actor = { id: declaredId, roles: declaredRoles };
 
   if (staffAuthEnabled) {
-    const verified = await staffActorFromRequest(request, pool);
+    const verified = await staffActorFromRequest(request, pool, modelHub);
     if (!verified) {
       throw new AppError(401, 'staff access token required for internal operations');
     }
@@ -835,9 +861,10 @@ async function resolveWriteActor(
   pool: Pool,
   staffAuthEnabled: boolean,
   declared: Actor,
+  modelHub: ModelHubSsoConfig = loadConfig().modelHub,
 ): Promise<{ actor: Actor; via: 'staff_token' | 'declared' }> {
   if (staffAuthEnabled) {
-    const verified = await staffActorFromRequest(request, pool);
+    const verified = await staffActorFromRequest(request, pool, modelHub);
     if (!verified) {
       throw new AppError(401, 'staff access token required for internal operations');
     }
@@ -856,13 +883,14 @@ async function resolveClientActor(
   request: FastifyRequest,
   pool: Pool,
   staffAuthEnabled: boolean,
+  modelHub: ModelHubSsoConfig = loadConfig().modelHub,
 ): Promise<Actor> {
   const query = request.query as Record<string, unknown>;
   const declaredId = typeof query.actor_id === 'string' ? query.actor_id : '';
   if (!declaredId) throw new AppError(422, 'actor_id is required');
   const declared: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
   if (staffAuthEnabled) {
-    const verified = await staffActorFromRequest(request, pool);
+    const verified = await staffActorFromRequest(request, pool, modelHub);
     if (!verified) throw new AppError(401, 'staff access token required for internal operations');
     if (!hasRole(verified.actor, 'platform_admin') && !hasRole(verified.actor, 'operations')) {
       throw new AppError(403, 'requires one of roles: platform_admin, operations');
@@ -880,9 +908,10 @@ async function resolveClientWriteActor(
   pool: Pool,
   staffAuthEnabled: boolean,
   declared: Actor,
+  modelHub: ModelHubSsoConfig = loadConfig().modelHub,
 ): Promise<{ actor: Actor; via: 'staff_token' | 'declared' }> {
   if (staffAuthEnabled) {
-    const verified = await staffActorFromRequest(request, pool);
+    const verified = await staffActorFromRequest(request, pool, modelHub);
     if (!verified) throw new AppError(401, 'staff access token required for internal operations');
     if (!hasRole(verified.actor, 'platform_admin') && !hasRole(verified.actor, 'operations')) {
       throw new AppError(403, 'requires one of roles: platform_admin, operations');
@@ -897,6 +926,8 @@ async function resolveClientWriteActor(
 
 export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   const app = Fastify({ logger: false }) as unknown as LoomFastifyApp;
+  const modelHub = options.modelHub ?? loadConfig().modelHub;
+  const modelHubFetch = options.modelHubFetch ?? fetch;
   const registeredRoutes: RegisteredRoute[] = [];
   app.addHook('onRoute', (routeOptions) => {
     const methods = Array.isArray(routeOptions.method) ? routeOptions.method : [routeOptions.method];
@@ -967,8 +998,107 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     return { staff_id: staff.staffId, staff_name: staff.staffName, roles: staff.roles };
   });
 
+  function hubSessionSecret(): string {
+    if (!modelHub.sessionSecret) {
+      throw new AppError(503, 'LOOM_MODEL_HUB_SESSION_SECRET is not configured');
+    }
+    return modelHub.sessionSecret;
+  }
+
+  function stateCookie(payload: string): string {
+    return `${STATE_COOKIE}=${payload}; Path=/api/auth/model-hub; Max-Age=${STATE_TTL_SECONDS}; HttpOnly; SameSite=lax`;
+  }
+
+  function clearStateCookie(): string {
+    return `${STATE_COOKIE}=; Path=/api/auth/model-hub; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=lax`;
+  }
+
+  function sessionCookie(token: string): string {
+    return `${SESSION_COOKIE}=${token}; Path=/; Max-Age=${SESSION_TTL_SECONDS}; HttpOnly; SameSite=lax`;
+  }
+
+  function clearSessionCookie(): string {
+    return `${SESSION_COOKIE}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=lax`;
+  }
+
+  app.get('/api/auth/model-hub/login', async (request, reply) => {
+    if (!ssoEnabled(modelHub)) {
+      throw new AppError(404, 'model-hub SSO is not configured');
+    }
+    const pkce = createPkcePair();
+    const state = randomBytes(16).toString('base64url');
+    const payload = encodeState({
+      state,
+      verifier: pkce.verifier,
+      exp: Math.floor(Date.now() / 1000) + STATE_TTL_SECONDS,
+    });
+    const url = authorizeUrl(modelHub, state, pkce.challenge, true);
+    return reply
+      .code(302)
+      .header('Location', url)
+      .header('Set-Cookie', stateCookie(payload))
+      .send();
+  });
+
+  app.get('/api/auth/model-hub/callback', async (request, reply) => {
+    if (!ssoEnabled(modelHub)) {
+      throw new AppError(404, 'model-hub SSO is not configured');
+    }
+    const query = request.query as Record<string, unknown>;
+    const code = typeof query.code === 'string' ? query.code : '';
+    const state = typeof query.state === 'string' ? query.state : '';
+    const cookies = parseCookies(request.headers.cookie);
+    const stored = decodeState(cookies[STATE_COOKIE]);
+    const now = Math.floor(Date.now() / 1000);
+    if (!code || !state || !stored || stored.state !== state || stored.exp <= now) {
+      return reply
+        .code(400)
+        .header('Set-Cookie', clearStateCookie())
+        .send({ detail: 'invalid SSO state; start the sign-in again' });
+    }
+    let tokens: { user: Record<string, unknown>; org: Record<string, unknown> };
+    try {
+      tokens = await exchangeCode(modelHub, code, stored.verifier, modelHubFetch);
+    } catch (error) {
+      if (error instanceof ModelHubAuthError) {
+        return reply.code(502).send({ detail: 'model-hub sign-in failed', code: error.code });
+      }
+      throw error;
+    }
+    const secret = hubSessionSecret();
+    const claims = {
+      sub: typeof tokens.user.id === 'string' ? tokens.user.id : '',
+      email: typeof tokens.user.email === 'string' ? tokens.user.email : '',
+      org: typeof tokens.org.id === 'string' ? tokens.org.id : '',
+      exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
+    };
+    const session = encodeSession(claims, secret);
+    return reply
+      .code(302)
+      .header('Location', '/')
+      .header('Set-Cookie', [clearStateCookie(), sessionCookie(session)])
+      .send();
+  });
+
+  app.get('/api/auth/model-hub/me', async (request) => {
+    if (!ssoEnabled(modelHub)) {
+      throw new AppError(404, 'model-hub SSO is not configured');
+    }
+    const secret = hubSessionSecret();
+    const cookies = parseCookies(request.headers.cookie);
+    const claims = decodeSession(cookies[SESSION_COOKIE], secret);
+    if (!claims) {
+      throw new AppError(401, 'not signed in');
+    }
+    return { user: { id: claims.sub, email: claims.email }, org: { id: claims.org } };
+  });
+
+  app.post('/api/auth/model-hub/logout', async (_request, reply) => {
+    return reply.header('Set-Cookie', clearSessionCookie()).send({ ok: true });
+  });
+
   app.get('/api/admin/config', async (request) => {
-    const actor = await resolveReadActor(request, options.pool, options.staffAuthEnabled);
+    const actor = await resolveReadActor(request, options.pool, options.staffAuthEnabled, modelHub);
     void actor;
     const query = request.query as Record<string, unknown>;
     const category = typeof query.category === 'string' ? query.category : null;
@@ -976,14 +1106,14 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   });
 
   app.get('/api/admin/config/:key', async (request) => {
-    const actor = await resolveReadActor(request, options.pool, options.staffAuthEnabled);
+    const actor = await resolveReadActor(request, options.pool, options.staffAuthEnabled, modelHub);
     void actor;
     const { key } = request.params as { key: string };
     return getConfigItem(db, key);
   });
 
   app.get('/api/admin/config/:key/history', async (request) => {
-    const actor = await resolveReadActor(request, options.pool, options.staffAuthEnabled);
+    const actor = await resolveReadActor(request, options.pool, options.staffAuthEnabled, modelHub);
     void actor;
     const { key } = request.params as { key: string };
     return listConfigHistory(db, key);
@@ -1003,6 +1133,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       options.pool,
       options.staffAuthEnabled,
       body.actor,
+      modelHub,
     );
     const { key } = request.params as { key: string };
     const input: {
@@ -1023,6 +1154,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       options.pool,
       options.staffAuthEnabled,
       body.actor,
+      modelHub,
     );
     const { key } = request.params as { key: string };
     const input: {
@@ -1042,7 +1174,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     if (!declaredId) throw new AppError(422, 'actor_id is required');
     let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
     if (options.staffAuthEnabled) {
-      const verified = await staffActorFromRequest(request, options.pool);
+      const verified = await staffActorFromRequest(request, options.pool, modelHub);
       if (!verified) throw new AppError(401, 'staff access token required for internal operations');
       actor = verified.actor;
     }
@@ -1064,7 +1196,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     declared: Actor,
   ): Promise<{ actor: Actor; via: 'staff_token' | 'declared' }> {
     if (options.staffAuthEnabled) {
-      const verified = await staffActorFromRequest(request, options.pool);
+      const verified = await staffActorFromRequest(request, options.pool, modelHub);
       if (!verified) throw new AppError(401, 'staff access token required for internal operations');
       return { actor: verified.actor, via: 'staff_token' };
     }
@@ -1101,7 +1233,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     if (!declaredId) throw new AppError(422, 'actor_id is required');
     let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
     if (options.staffAuthEnabled) {
-      const verified = await staffActorFromRequest(request, options.pool);
+      const verified = await staffActorFromRequest(request, options.pool, modelHub);
       if (!verified) throw new AppError(401, 'staff access token required for internal operations');
       actor = verified.actor;
     }
@@ -1116,7 +1248,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     declared: Actor,
   ): Promise<{ actor: Actor; via: 'staff_token' | 'declared' }> {
     if (options.staffAuthEnabled) {
-      const verified = await staffActorFromRequest(request, options.pool);
+      const verified = await staffActorFromRequest(request, options.pool, modelHub);
       if (!verified) throw new AppError(401, 'staff access token required for internal operations');
       return { actor: verified.actor, via: 'staff_token' };
     }
@@ -1184,7 +1316,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     if (!declaredId) throw new AppError(422, 'actor_id is required');
     let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
     if (options.staffAuthEnabled) {
-      const verified = await staffActorFromRequest(request, options.pool);
+      const verified = await staffActorFromRequest(request, options.pool, modelHub);
       if (!verified) throw new AppError(401, 'staff access token required for internal operations');
       actor = verified.actor;
     }
@@ -1200,7 +1332,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     if (!declaredId) throw new AppError(422, 'actor_id is required');
     let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
     if (options.staffAuthEnabled) {
-      const verified = await staffActorFromRequest(request, options.pool);
+      const verified = await staffActorFromRequest(request, options.pool, modelHub);
       if (!verified) throw new AppError(401, 'staff access token required for internal operations');
       actor = verified.actor;
     }
@@ -1223,7 +1355,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     if (!declaredId) throw new AppError(422, 'actor_id is required');
     let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
     if (options.staffAuthEnabled) {
-      const verified = await staffActorFromRequest(request, options.pool);
+      const verified = await staffActorFromRequest(request, options.pool, modelHub);
       if (!verified) throw new AppError(401, 'staff access token required for internal operations');
       actor = verified.actor;
     }
@@ -1242,7 +1374,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     if (!declaredId) throw new AppError(422, 'actor_id is required');
     let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
     if (options.staffAuthEnabled) {
-      const verified = await staffActorFromRequest(request, options.pool);
+      const verified = await staffActorFromRequest(request, options.pool, modelHub);
       if (!verified) throw new AppError(401, 'staff access token required for internal operations');
       actor = verified.actor;
     }
@@ -1258,7 +1390,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     if (!declaredId) throw new AppError(422, 'actor_id is required');
     let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
     if (options.staffAuthEnabled) {
-      const verified = await staffActorFromRequest(request, options.pool);
+      const verified = await staffActorFromRequest(request, options.pool, modelHub);
       if (!verified) throw new AppError(401, 'staff access token required for internal operations');
       actor = verified.actor;
     }
@@ -1272,13 +1404,20 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     request: FastifyRequest,
     allowedRoles?: readonly string[],
   ): Promise<{ actor: Actor; via: 'staff_token' }> {
-    const token = parseBearer(request.headers.authorization);
-    if (!isStaffToken(token)) {
-      throw new AppError(401, 'verified staff access token required (self-declared role is not identity)');
+    let actor: Actor | null = null;
+    if (options.staffAuthEnabled) {
+      const cookies = parseCookies(request.headers.cookie);
+      actor = hubSsoActor(cookies[SESSION_COOKIE], modelHub);
     }
-    const staff = await verifyStaffKey(options.pool, token);
-    if (!staff) throw new AppError(401, 'invalid or revoked staff access token');
-    const actor: Actor = { id: staff.staffId, roles: staff.roles };
+    if (!actor) {
+      const token = parseBearer(request.headers.authorization);
+      if (!isStaffToken(token)) {
+        throw new AppError(401, 'verified staff access token required (self-declared role is not identity)');
+      }
+      const staff = await verifyStaffKey(options.pool, token);
+      if (!staff) throw new AppError(401, 'invalid or revoked staff access token');
+      actor = { id: staff.staffId, roles: staff.roles };
+    }
     if (allowedRoles && !allowedRoles.some((role) => actor.roles.includes(role))) {
       throw new AppError(403, `requires one of roles: ${allowedRoles.join(', ')}`);
     }
@@ -1291,7 +1430,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     if (!declaredId) throw new AppError(422, 'actor_id is required');
     let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
     if (options.staffAuthEnabled) {
-      const verified = await staffActorFromRequest(request, options.pool);
+      const verified = await staffActorFromRequest(request, options.pool, modelHub);
       if (!verified) throw new AppError(401, 'staff access token required for internal operations');
       actor = verified.actor;
     }
@@ -1307,7 +1446,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     if (!declaredId) throw new AppError(422, 'actor_id is required');
     let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
     if (options.staffAuthEnabled) {
-      const verified = await staffActorFromRequest(request, options.pool);
+      const verified = await staffActorFromRequest(request, options.pool, modelHub);
       if (!verified) throw new AppError(401, 'staff access token required for internal operations');
       actor = verified.actor;
     }
@@ -1323,7 +1462,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     if (!declaredId) throw new AppError(422, 'actor_id is required');
     let actor: Actor = { id: declaredId, roles: parseRolesParam(query.roles) };
     if (options.staffAuthEnabled) {
-      const verified = await staffActorFromRequest(request, options.pool);
+      const verified = await staffActorFromRequest(request, options.pool, modelHub);
       if (!verified) throw new AppError(401, 'staff access token required for internal operations');
       actor = verified.actor;
     }
@@ -1338,7 +1477,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     declared: Actor,
   ): Promise<{ actor: Actor; via: 'staff_token' | 'declared' }> {
     if (options.staffAuthEnabled) {
-      const verified = await staffActorFromRequest(request, options.pool);
+      const verified = await staffActorFromRequest(request, options.pool, modelHub);
       if (!verified) throw new AppError(401, 'staff access token required for internal operations');
       return verified;
     }
@@ -3014,7 +3153,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
 
   app.get('/api/admin/agent-keys', async (request) => {
     if (options.staffAuthEnabled) {
-      const verified = await staffActorFromRequest(request, options.pool);
+      const verified = await staffActorFromRequest(request, options.pool, modelHub);
       if (!verified) throw new AppError(401, 'staff access token required for internal operations');
       if (!hasRole(verified.actor, 'platform_admin')) {
         throw new AppError(403, 'requires one of roles: platform_admin');
@@ -3033,6 +3172,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       options.pool,
       options.staffAuthEnabled,
       body.actor,
+      modelHub,
     );
     const { row, secret } = await issueAgentKey(options.pool, body.name, actor, via);
     return reply.code(201).send({ ...toAgentKeyView(row), secret });
@@ -3045,6 +3185,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       options.pool,
       options.staffAuthEnabled,
       body.actor,
+      modelHub,
     );
     const { key_id } = request.params as { key_id: string };
     const row = await revokeAgentKey(options.pool, key_id, actor, via);
@@ -3052,7 +3193,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
   });
 
   app.get('/api/admin/client-keys', async (request) => {
-    await resolveClientActor(request, options.pool, options.staffAuthEnabled);
+    await resolveClientActor(request, options.pool, options.staffAuthEnabled, modelHub);
     const query = request.query as Record<string, unknown>;
     const tenantId = typeof query.tenant_id === 'string' ? query.tenant_id : null;
     const includeRevoked = query.include_revoked === 'true' || query.include_revoked === '1';
@@ -3070,6 +3211,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       options.pool,
       options.staffAuthEnabled,
       body.actor,
+      modelHub,
     );
     const { row, secret } = await issueClientKey(
       options.pool,
@@ -3087,6 +3229,7 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       options.pool,
       options.staffAuthEnabled,
       body.actor,
+      modelHub,
     );
     const { token_id } = request.params as { token_id: string };
     const row = await revokeClientKey(options.pool, token_id, actor, via);
