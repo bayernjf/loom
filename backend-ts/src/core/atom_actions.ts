@@ -617,3 +617,54 @@ export async function restoreAtom(pool: Pool, atomId: string, actor: Actor) {
     return candidateWithConflicts(c, created.rows[0]!);
   });
 }
+
+export async function aiSupplementEvidence(pool: Pool, candidateId: string, actor: Actor) {
+  const { invokeSyntheticScene } = await import('./model_registry/synthetic_invoke.js');
+  return inTx(pool, async (c) => {
+    const cand = await getCandidate(c, candidateId);
+    if (!actor.roles.includes('operations')) {
+      throw new AppError(403, 'AI evidence supplement requires operations role');
+    }
+    if (cand.status !== 'pending_evidence') {
+      throw new AppError(409, `candidate is ${cand.status}, not pending_evidence`);
+    }
+    const invocation = await invokeSyntheticScene(c, 'ATOM-EVIDENCE', {
+      content: cand.content,
+      risk_level: cand.risk_level,
+      fact_type: cand.fact_type ?? '',
+    });
+    let payload: unknown;
+    try {
+      payload = JSON.parse(invocation.text);
+    } catch {
+      throw new AppError(502, 'upstream model pipeline failed');
+    }
+    if (!payload || typeof payload !== 'object' || typeof (payload as { evidence?: unknown }).evidence !== 'string') {
+      throw new AppError(502, 'upstream model pipeline failed');
+    }
+    let text = (payload as { evidence: string }).evidence.trim();
+    if (!text) throw new AppError(502, 'upstream model pipeline failed');
+    const truncated = text.length > 2000;
+    if (truncated) text = text.slice(0, 2000);
+    await c.query(
+      `UPDATE atom_candidates
+          SET evidence = $2, status = 'pending_review', evidence_due_at = NULL
+        WHERE candidate_id = $1`,
+      [candidateId, text],
+    );
+    await c.query(
+      `UPDATE atom_conflicts SET resolved_at = now()
+        WHERE candidate_id = $1 AND type = 'evidence_required' AND resolved_at IS NULL`,
+      [candidateId],
+    );
+    await resolveEvidenceTodos(c, candidateId, 'evidence_ai_supplied');
+    await appendAudit(c, {
+      tenantId: cand.tenant_id, actorId: actor.id, actorRoles: actor.roles, via: actor.via ?? 'declared',
+      action: 'atom.evidence_ai_supplement', entityType: 'atom_candidate', entityId: candidateId,
+      detail: { model_code: invocation.model_code, chars: text.length, truncated },
+    });
+    return candidateWithConflicts(c, {
+      ...cand, evidence: text, status: 'pending_review', evidence_due_at: null,
+    });
+  });
+}

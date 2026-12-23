@@ -234,7 +234,7 @@ import {
   approveBatch, approveCandidate, archiveAtom, deprecateAtom, freezeAtom, overrideRisk, rejectAtom,
   rejectCandidate, restoreAtom,
   resolveCluster, resumeAtom, reviveCandidate, supplementEvidence, suspendAtom, unfreezeAtom,
-} from './core/atom_actions.js';
+  aiSupplementEvidence } from './core/atom_actions.js';
 import { approveAdapterCandidate, rejectAdapterCandidate } from './core/adapter_actions.js';
 import { createAdapterCandidate, previewPlatformAdapter } from './core/adapter_preview.js';
 import { approveCcrDowngrades, decideLawReview, runCcr } from './core/law_actions.js';
@@ -3476,6 +3476,13 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
     const { candidate_id: candidateId } = request.params as { candidate_id: string };
     return rejectCandidate(options.pool, candidateId, body.reason, { ...actor, via });
+  });
+
+  app.post('/api/atom-candidates/:candidate_id/evidence/ai-supplement', async (request) => {
+    parseInput(actorOnlySchema, request.body);
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const { candidate_id: candidateId } = request.params as { candidate_id: string };
+    return aiSupplementEvidence(options.pool, candidateId, { ...actor, via });
   });
 
   app.post('/api/atom-candidates/:candidate_id/evidence', async (request) => {
