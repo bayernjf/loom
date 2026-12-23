@@ -119,6 +119,32 @@ import {
   unclaimOrphanEffect,
 } from './core/effects_admin.js';
 import {
+  getSkillRun,
+  listChangeLedger,
+  listSkillCandidates,
+  listSkillRuns,
+  listSlaTodos,
+  reviewWorkloadDashboard,
+  tokenCostDashboard,
+} from './core/observability_read.js';
+import {
+  downloadExportJob,
+  fetchExportPage,
+  getExportJob,
+  listExportJobs,
+  pageHeaders,
+  parseFcwQuery,
+  renderCsv,
+  renderJson,
+  requireExportAgentKey,
+} from './core/exports.js';
+import {
+  getCcrDetail,
+  listCcrHistory,
+  listCustomerWordlist,
+  listTenantLawReviews,
+} from './core/compliance_read.js';
+import {
   archivePackage,
   createPackage,
   listPackages,
@@ -1959,6 +1985,100 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const body = parseInput(effectUnclaimSchema, request.body);
     const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
     return unclaimOrphanEffect(options.pool, body.external_content_id, actor, via);
+  });
+
+  app.get('/api/admin/change-ledger', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    return listChangeLedger(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/admin/dashboards/token-cost', async (request) => {
+    await resolvePlatformAdminViewActor(request);
+    return tokenCostDashboard(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/admin/dashboards/review-workload', async (request) => {
+    await resolvePlatformAdminViewActor(request);
+    return reviewWorkloadDashboard(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/admin/sla/todos', async (request) => {
+    await resolvePlatformAdminViewActor(request);
+    return listSlaTodos(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/skill-runs', async (request) => {
+    return listSkillRuns(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/skill-runs/:run_id', async (request) => {
+    const { run_id: runId } = request.params as { run_id: string };
+    return getSkillRun(options.pool, runId);
+  });
+
+  app.get('/api/skill-candidates', async (request) => {
+    return listSkillCandidates(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/compliance/ccr-history', async (request) => {
+    return listCcrHistory(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/compliance/ccr/:ccr_id', async (request) => {
+    const { ccr_id: ccrId } = request.params as { ccr_id: string };
+    return getCcrDetail(options.pool, ccrId, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/compliance/law-reviews', async (request) => {
+    return listTenantLawReviews(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/compliance/wordlist', async (request) => {
+    return listCustomerWordlist(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/exports/fcw.csv', async (request, reply) => {
+    await requireExportAgentKey(options.pool, request.headers.authorization);
+    const parsed = parseFcwQuery(request.query as Record<string, unknown>);
+    const page = await fetchExportPage(options.pool, parsed);
+    reply
+      .code(200)
+      .headers(pageHeaders(page, `fcw-${parsed.tenantId}.csv`))
+      .type('text/csv; charset=utf-8')
+      .send(renderCsv(page.final_ids));
+  });
+
+  app.get('/api/exports/fcw.json', async (request, reply) => {
+    await requireExportAgentKey(options.pool, request.headers.authorization);
+    const parsed = parseFcwQuery(request.query as Record<string, unknown>);
+    const page = await fetchExportPage(options.pool, parsed);
+    reply
+      .code(200)
+      .headers(pageHeaders(page, `fcw-${parsed.tenantId}.json`))
+      .type('application/json; charset=utf-8')
+      .send(renderJson(parsed.tenantId, parsed.productSpaceId, page));
+  });
+
+  app.get('/api/exports/jobs', async (request) => {
+    await requireExportAgentKey(options.pool, request.headers.authorization);
+    return listExportJobs(options.pool, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/exports/jobs/:job_id', async (request) => {
+    await requireExportAgentKey(options.pool, request.headers.authorization);
+    const { job_id: jobId } = request.params as { job_id: string };
+    return getExportJob(options.pool, jobId, request.query as Record<string, unknown>);
+  });
+
+  app.get('/api/exports/jobs/:job_id/download', async (request, reply) => {
+    await requireExportAgentKey(options.pool, request.headers.authorization);
+    const { job_id: jobId } = request.params as { job_id: string };
+    const result = await downloadExportJob(
+      options.pool,
+      jobId,
+      request.query as Record<string, unknown>,
+    );
+    reply.code(200).headers(result.headers).type(result.contentType).send(result.body);
   });
 
   app.get('/api/admin/agent-keys', async (request) => {
