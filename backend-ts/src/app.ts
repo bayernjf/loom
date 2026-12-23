@@ -220,6 +220,7 @@ import { handleJsonRpc } from './core/a2a_rpc.js';
 import { handleMcp } from './core/mcp.js';
 import { appendAudit } from './core/audit.js';
 import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, decideContent, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck, discardContent, setContentPublishInfo, reviseContent, rejectVideoGenerationTask, attachVideoTaskToContent, createVideoGenerationTask, approveVideoGenerationTask, syncVideoGenerationTask, submitLegacyContentCandidate } from './core/content_read.js';
+import { editContentBody } from './core/content_review.js';
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { assembleFcw, createFcwAssemblyTask, previewFcwAssembly } from './core/fcw_actions.js';
@@ -431,6 +432,11 @@ const contentDiscardSchema = z.object({
 const contentPublishInfoSchema = z.object({
   url: z.string().min(1).max(1000),
   platform_post_id: z.string().max(128).nullable().optional(),
+  actor: actorSchema,
+});
+
+const contentBodyPatchSchema = z.object({
+  body: z.string(),
   actor: actorSchema,
 });
 
@@ -3946,6 +3952,14 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const { content_id: contentId } = request.params as { content_id: string };
     const body = parseInput(contentDecisionSchema, request.body);
     return decideContent(options.pool, contentId, String(query.tenant_id), 'reject', body.reason);
+  });
+
+  app.patch('/api/content/:content_id/body', async (request) => {
+    await resolveClientTenant(request, options.pool);
+    const query = request.query as Record<string, unknown>;
+    const { content_id: contentId } = request.params as { content_id: string };
+    const body = parseInput(contentBodyPatchSchema, request.body);
+    return editContentBody(options.pool, contentId, String(query.tenant_id), body.body, body.actor, 'declared');
   });
 
   app.post('/api/content/:content_id/revise', async (request) => {

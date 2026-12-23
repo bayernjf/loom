@@ -14,6 +14,29 @@ function buildOutput(scene: string, variables: Record<string, unknown>): Record<
     const content = String(variables.content ?? '');
     return { evidence: `AI 补证（synthetic）：${content} 系产品既有表达，可用于复核。` };
   }
+  if (scene === 'ARTICLE-QC') {
+    const body = String(variables.body ?? '');
+    if (body.includes('[LOW_QC]')) {
+      return { score: 0.62, issues: [{ code: 'low_quality', message: 'synthetic low-quality marker' }] };
+    }
+    if (!body.trim()) {
+      return { score: 0.55, issues: [{ code: 'empty_body', message: 'body is empty' }] };
+    }
+    return { score: 0.92, issues: [] };
+  }
+  if (scene === 'ARTICLE-SEMANTIC-CHECK') {
+    const body = String(variables.body ?? '');
+    if (body.includes('[SEMANTIC_RISK]')) {
+      return {
+        findings: [{
+          code: 'unsubstantiated_claim',
+          message: 'synthetic semantic risk marker',
+          excerpt: '[SEMANTIC_RISK]',
+        }],
+      };
+    }
+    return { findings: [] };
+  }
   return { error: 'unsupported_scene' };
 }
 
