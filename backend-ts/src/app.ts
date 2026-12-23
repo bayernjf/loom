@@ -106,6 +106,13 @@ import {
   setTargetLanguages,
 } from './core/product_space_config.js';
 import {
+  archivePackage,
+  createPackage,
+  listPackages,
+  listReusePending,
+  updatePackage,
+} from './core/packages.js';
+import {
   deleteFpRoute,
   listFpRoutes,
   upsertFpRoute,
@@ -485,6 +492,25 @@ const poolConfigSchema = z.object({
 
 const targetLanguagesSchema = z.object({
   languages: z.array(z.string()).default([]),
+  actor: actorSchema,
+});
+
+const packageItemSchema = z.object({
+  kind: z.string(),
+  platform: z.string(),
+  goal: z.string(),
+  payload: z.record(z.string(), z.unknown()),
+  conf: z.number().min(0).max(1).nullable().optional(),
+});
+
+const packageCreateSchema = z.object({
+  item: packageItemSchema,
+  actor: actorSchema,
+});
+
+const packageUpdateSchema = z.object({
+  payload: z.record(z.string(), z.unknown()),
+  conf: z.number().min(0).max(1).nullable().optional(),
   actor: actorSchema,
 });
 
@@ -1744,6 +1770,66 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
     const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
     return setTargetLanguages(options.pool, productSpaceId, body.languages, actor, via);
+  });
+
+  app.get('/api/product-spaces/:product_space_id/packages', async (request) => {
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    const query = request.query as Record<string, unknown>;
+    const platform = typeof query.platform === 'string' && query.platform ? query.platform : null;
+    const goal = typeof query.goal === 'string' && query.goal ? query.goal : null;
+    const status =
+      query.status === undefined
+        ? 'active'
+        : typeof query.status === 'string' && query.status
+          ? query.status
+          : null;
+    return listPackages(options.pool, productSpaceId, { platform, goal, status });
+  });
+
+  app.post('/api/product-spaces/:product_space_id/packages', async (request, reply) => {
+    const body = parseInput(packageCreateSchema, request.body);
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    const created = await createPackage(
+      options.pool,
+      productSpaceId,
+      {
+        kind: body.item.kind,
+        platform: body.item.platform,
+        goal: body.item.goal,
+        payload: body.item.payload,
+        conf: body.item.conf,
+      },
+      actor,
+      via,
+    );
+    return reply.code(201).send(created);
+  });
+
+  app.put('/api/packages/:package_id', async (request) => {
+    const body = parseInput(packageUpdateSchema, request.body);
+    const { package_id: packageId } = request.params as { package_id: string };
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    return updatePackage(
+      options.pool,
+      packageId,
+      { payload: body.payload, conf: body.conf },
+      actor,
+      via,
+    );
+  });
+
+  app.delete('/api/packages/:package_id', async (request, reply) => {
+    parseInput(actorOnlySchema, request.body);
+    const { package_id: packageId } = request.params as { package_id: string };
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    await archivePackage(options.pool, packageId, actor, via);
+    return reply.code(204).send();
+  });
+
+  app.get('/api/admin/packages/reuse-pending', async (request) => {
+    await resolveOpsAdminViewActor(request);
+    return listReusePending(options.pool);
   });
 
   app.get('/api/admin/agent-keys', async (request) => {
