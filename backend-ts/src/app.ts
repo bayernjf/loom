@@ -101,6 +101,11 @@ import {
   revokeStaffKey,
 } from './core/staff_keys.js';
 import {
+  getPoolConfig,
+  setPoolConfig,
+  setTargetLanguages,
+} from './core/product_space_config.js';
+import {
   deleteFpRoute,
   listFpRoutes,
   upsertFpRoute,
@@ -468,6 +473,18 @@ const categoryCreateSchema = z.object({
 const templateUpsertSchema = z.object({
   field_list: z.array(z.string()),
   status: z.string().default('draft'),
+  actor: actorSchema,
+});
+
+const poolConfigSchema = z.object({
+  capacity: z.number().int().min(1).nullable().optional(),
+  target_platforms: z.array(z.string()).default([]),
+  high_reuse_n: z.number().int().min(1).nullable().optional(),
+  actor: actorSchema,
+});
+
+const targetLanguagesSchema = z.object({
+  languages: z.array(z.string()).default([]),
   actor: actorSchema,
 });
 
@@ -1698,6 +1715,35 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
       actor,
       via,
     );
+  });
+
+  app.get('/api/product-spaces/:product_space_id/pwc-pool-config', async (request) => {
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    return getPoolConfig(options.pool, productSpaceId);
+  });
+
+  app.put('/api/product-spaces/:product_space_id/pwc-pool-config', async (request) => {
+    const body = parseInput(poolConfigSchema, request.body);
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    const { actor, via } = await resolveDeclaredWriteActor(request, body.actor);
+    return setPoolConfig(
+      options.pool,
+      productSpaceId,
+      {
+        capacity: body.capacity,
+        target_platforms: body.target_platforms,
+        high_reuse_n: body.high_reuse_n,
+      },
+      actor,
+      via,
+    );
+  });
+
+  app.put('/api/product-spaces/:product_space_id/target-languages', async (request) => {
+    const body = parseInput(targetLanguagesSchema, request.body);
+    const { product_space_id: productSpaceId } = request.params as { product_space_id: string };
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    return setTargetLanguages(options.pool, productSpaceId, body.languages, actor, via);
   });
 
   app.get('/api/admin/agent-keys', async (request) => {
