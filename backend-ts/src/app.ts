@@ -219,7 +219,7 @@ import { buildAgentCard } from './core/a2a_card.js';
 import { handleJsonRpc } from './core/a2a_rpc.js';
 import { handleMcp } from './core/mcp.js';
 import { appendAudit } from './core/audit.js';
-import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, decideContent, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck, discardContent, setContentPublishInfo, reviseContent, rejectVideoGenerationTask, attachVideoTaskToContent, createVideoGenerationTask, submitLegacyContentCandidate } from './core/content_read.js';
+import { eligibleLanguages, getContent, getLegacyContentCandidate, getVideoTask, listLanguages, listLegacyContentCandidates, listNeedsAttention, listReadyToPublish, listTenantContent, listVideoObjects, listVideoSegments, listVideoTasks, decideContent, requireContentMachineKey, reviewLegacyContentCandidate, scriptRecheck, discardContent, setContentPublishInfo, reviseContent, rejectVideoGenerationTask, attachVideoTaskToContent, createVideoGenerationTask, approveVideoGenerationTask, syncVideoGenerationTask, submitLegacyContentCandidate } from './core/content_read.js';
 import { allowedIntakeEvents, getIntake, getIntakeProductSpace, listIntakes, listOpsIntakes, overviewIntakes, parseIntQuery } from './core/intake_read.js';
 import { buildFcwMaterialPack, fcwView, getAssemblyTask, getFcw, listFcwAdmin, listFcwByProductSpace, listTenantFcw } from './core/fcw_read.js';
 import { assembleFcw, createFcwAssemblyTask, previewFcwAssembly } from './core/fcw_actions.js';
@@ -338,6 +338,7 @@ export interface BuildAppOptions {
   modelHubFetch?: typeof fetch;
   objectStorage?: ObjectStorage | null;
   videoUploadMaxBytes?: number;
+  videoFetch?: typeof fetch;
   s3Bucket?: string;
   mcpEnabled?: boolean;
   backfillUploadMaxRows?: number;
@@ -3990,6 +3991,24 @@ export function buildApp(options: BuildAppOptions): LoomFastifyApp {
     });
     const recheck = await scriptRecheck(options.pool, result.contentId);
     return { ...result.segment, needs_regen: result.needs_regen, script_recheck: recheck };
+  });
+
+  app.post('/api/admin/video-generation-tasks/:task_id/approve', async (request) => {
+    const { task_id: taskId } = request.params as { task_id: string };
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    return approveVideoGenerationTask(options.pool, taskId, actor, via, {
+      videoRealEnabled: slaFlags.videoRealEnabled,
+      ...(options.videoFetch ? { videoFetch: options.videoFetch } : {}),
+    });
+  });
+
+  app.post('/api/admin/video-generation-tasks/:task_id/sync', async (request) => {
+    const { task_id: taskId } = request.params as { task_id: string };
+    const { actor, via } = await requireVerifiedStaffActor(request, ['operations']);
+    return syncVideoGenerationTask(options.pool, taskId, actor, via, {
+      videoRealEnabled: slaFlags.videoRealEnabled,
+      ...(options.videoFetch ? { videoFetch: options.videoFetch } : {}),
+    });
   });
 
   app.post('/api/admin/video-generation-tasks/:task_id/reject', async (request) => {

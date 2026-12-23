@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 
 import { AppError } from '../../errors.js';
+import { createFernetCipher } from './crypto.js';
 import { isHubConfigured, loadProjection } from './hub.js';
 
 type Queryable = Pick<Pool | PoolClient, 'query'>;
@@ -17,6 +18,9 @@ interface ModelRow {
 export interface VideoRoute {
   provider: string;
   model_code: string;
+  api_key: string;
+  base_url: string | null;
+  assignment_id: string | null;
 }
 
 export const VIDEO_GEN_SCENE = 'VIDEO-GEN';
@@ -31,7 +35,19 @@ export async function resolveVideoRoute(db: Queryable): Promise<VideoRoute> {
         if (record.provider === 'synthetic') {
           throw new AppError(409, `scene '${VIDEO_GEN_SCENE}' is routed to synthetic provider; real video needs a vendor model`);
         }
-        return { provider: record.provider, model_code: record.model };
+        const masterKey = (process.env.LOOM_MASTER_KEY ?? '').trim() || undefined;
+        try {
+          const apiKey = createFernetCipher(masterKey).decrypt(record.api_key_enc);
+          return {
+            provider: record.provider,
+            model_code: record.model,
+            api_key: apiKey,
+            base_url: record.base_url || null,
+            assignment_id: record.assignment_id || null,
+          };
+        } catch {
+          // Hub key decrypt failure falls back to legacy route, mirroring Python resolve_hub_model.
+        }
       }
     }
   }
@@ -74,5 +90,27 @@ export async function resolveVideoRoute(db: Queryable): Promise<VideoRoute> {
   if (resolved.provider === 'synthetic') {
     throw new AppError(409, `scene '${VIDEO_GEN_SCENE}' is routed to synthetic provider; real video needs a vendor model`);
   }
-  return { provider: resolved.provider, model_code: resolved.model_code };
+  const keyResult = await db.query<{ ciphertext: string }>(
+    `SELECT ciphertext FROM ai_model_keys
+      WHERE model_id = $1 AND status = 'active'
+      ORDER BY created_at DESC LIMIT 1`,
+    [resolved.model_id],
+  );
+  const key = keyResult.rows[0];
+  if (!key) throw new AppError(409, `no active API key for model ${resolved.model_id}`);
+  const masterKey = (process.env.LOOM_MASTER_KEY ?? '').trim() || undefined;
+  let apiKey: string;
+  try {
+    apiKey = createFernetCipher(masterKey).decrypt(key.ciphertext);
+  } catch {
+    throw new AppError(409, `could not decrypt API key for model ${resolved.model_id}`);
+  }
+  const baseUrl = (process.env[`LOOM_LLM_BASE_URL_${resolved.provider.toUpperCase()}`] ?? '').trim() || null;
+  return {
+    provider: resolved.provider,
+    model_code: resolved.model_code,
+    api_key: apiKey,
+    base_url: baseUrl,
+    assignment_id: null,
+  };
 }

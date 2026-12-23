@@ -1019,3 +1019,239 @@ export async function createVideoGenerationTask(
     client.release();
   }
 }
+
+interface VideoTaskActionRow extends VideoTaskRow {
+  approved_at: Date | null;
+}
+
+function videoTaskErrorDetail(err: unknown): string {
+  if (err instanceof AppError) return typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail);
+  return err instanceof Error ? err.message : String(err);
+}
+
+async function finalizeFailedVideoTask(
+  client: import('pg').PoolClient,
+  task: VideoTaskActionRow,
+  error: string,
+  vendorStatus: string,
+  actorRoles: string[],
+  by: string,
+  via: 'staff_token' | 'declared',
+) {
+  const finalError = error.slice(0, 1000);
+  const status = vendorStatus === 'timed_out' ? 'timed_out' : 'failed';
+  await client.query(
+    `UPDATE video_generation_tasks
+        SET status = $2, error = $3, finished_at = now(), updated_at = now()
+      WHERE task_id = $1`,
+    [task.task_id, status, finalError],
+  );
+  await client.query(
+    `INSERT INTO ops_todos
+       (todo_id, tenant_id, todo_type, entity_type, entity_id, status, assignee_role, detail, due_at, created_at)
+     VALUES (gen_random_uuid(), $1, 'video_generation_failed', 'video_generation_task', $2,
+             'open', 'operations', $3::jsonb, now() + interval '1 day', now())`,
+    [
+      task.tenant_id,
+      task.task_id,
+      JSON.stringify({
+        content_id: task.content_id,
+        final_id: task.final_id,
+        reason: finalError,
+        vendor_status: vendorStatus,
+        seconds: task.seconds,
+        next_step: '人工核实供应商侧队列/额度后再新建一次生成任务（系统不自动重投）',
+      }),
+    ],
+  );
+  await appendAudit(client, {
+    tenantId: task.tenant_id, actorId: by, actorRoles, via,
+    action: 'video_task.failed', entityType: 'video_generation_task', entityId: task.task_id,
+    detail: { content_id: task.content_id, reason: finalError, status },
+  });
+  await appendAudit(client, {
+    tenantId: task.tenant_id, actorId: by, actorRoles, via,
+    action: 'video_task.todo_opened', entityType: 'video_generation_task', entityId: task.task_id,
+    detail: { todo_type: 'video_generation_failed', vendor_status: vendorStatus },
+  });
+}
+
+export async function approveVideoGenerationTask(
+  pool: Pool,
+  taskId: string,
+  actor: { id: string; roles: string[] },
+  via: 'staff_token' | 'declared',
+  options: { videoRealEnabled: boolean; videoFetch?: typeof fetch },
+) {
+  const { resolveVideoRoute } = await import('./model_registry/gateway.js');
+  const { submitVideoTask } = await import('./model_registry/video_drivers.js');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query<VideoTaskActionRow>(
+      `SELECT ${VIDEO_TASK_COLUMNS} FROM video_generation_tasks WHERE task_id = $1 FOR UPDATE`,
+      [taskId],
+    );
+    const task = found.rows[0];
+    if (!task) throw new AppError(404, taskId);
+    if (task.status !== 'pending_approval') {
+      throw new AppError(409, `task ${taskId} is ${task.status}, expected pending_approval`);
+    }
+    if (!options.videoRealEnabled) throw new AppError(409, 'real video generation is disabled');
+    const capRow = await client.query<{ value: unknown }>(
+      `SELECT value FROM config_items WHERE key = 'content.video_real_daily_seconds_cap'`,
+    );
+    const capValue = capRow.rows[0] ? Number(capRow.rows[0].value) : 120;
+    const cap = Number.isFinite(capValue) ? Math.trunc(capValue) : 120;
+    const usedRow = await client.query<{ used: number }>(
+      `SELECT COALESCE(SUM(seconds), 0)::int AS used FROM video_generation_tasks
+        WHERE approved_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`,
+    );
+    const used = usedRow.rows[0]?.used ?? 0;
+    if (used >= cap) throw new AppError(409, `daily video seconds cap reached (${used}/${cap}s)`);
+
+    let route;
+    try {
+      route = await resolveVideoRoute(client);
+    } catch (err) {
+      await finalizeFailedVideoTask(
+        client, task, `route unresolved: ${videoTaskErrorDetail(err)}`, 'route_error',
+        actor.roles, actor.id, via,
+      );
+      const updated = await client.query<VideoTaskRow>(
+        `SELECT ${VIDEO_TASK_COLUMNS} FROM video_generation_tasks WHERE task_id = $1`, [taskId],
+      );
+      await client.query('COMMIT');
+      return videoTaskView(updated.rows[0]!);
+    }
+    try {
+      const submission = await submitVideoTask({
+        provider: route.provider, model_code: route.model_code, api_key: route.api_key,
+        base_url: route.base_url, prompt: task.prompt, mode: task.mode, seconds: task.seconds,
+        size: task.size, aspect_ratio: task.aspect_ratio,
+        ...(options.videoFetch ? { fetchImpl: options.videoFetch } : {}),
+      });
+      await client.query(
+        `UPDATE video_generation_tasks
+            SET status = 'submitted', provider = $2, model_code = $3, vendor_video_id = $4,
+                vendor_task_id = $5, approved_by = $6, approved_at = now(), last_polled_at = NULL,
+                error = NULL, polls = 0, updated_at = now()
+          WHERE task_id = $1`,
+        [taskId, route.provider, route.model_code, submission.video_id, submission.task_id, actor.id],
+      );
+      await appendAudit(client, {
+        tenantId: task.tenant_id, actorId: actor.id, actorRoles: actor.roles, via,
+        action: 'video_task.approve', entityType: 'video_generation_task', entityId: taskId,
+        detail: {
+          content_id: task.content_id, vendor_video_id: submission.video_id,
+          seconds: task.seconds, model_code: route.model_code,
+        },
+      });
+    } catch (err) {
+      await finalizeFailedVideoTask(
+        client, task, videoTaskErrorDetail(err), 'submit_error', actor.roles, actor.id, via,
+      );
+    }
+    const updated = await client.query<VideoTaskRow>(
+      `SELECT ${VIDEO_TASK_COLUMNS} FROM video_generation_tasks WHERE task_id = $1`, [taskId],
+    );
+    await client.query('COMMIT');
+    return videoTaskView(updated.rows[0]!);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function syncVideoGenerationTask(
+  pool: Pool,
+  taskId: string,
+  actor: { id: string; roles: string[] },
+  via: 'staff_token' | 'declared',
+  options: { videoRealEnabled: boolean; videoFetch?: typeof fetch },
+) {
+  const { resolveVideoRoute } = await import('./model_registry/gateway.js');
+  const { pollVideoTask } = await import('./model_registry/video_drivers.js');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query<VideoTaskActionRow>(
+      `SELECT ${VIDEO_TASK_COLUMNS} FROM video_generation_tasks WHERE task_id = $1 FOR UPDATE`,
+      [taskId],
+    );
+    const task = found.rows[0];
+    if (!task) throw new AppError(404, taskId);
+    if (task.status !== 'submitted') {
+      throw new AppError(409, `task ${taskId} is ${task.status}, expected submitted`);
+    }
+    if (!options.videoRealEnabled) throw new AppError(409, 'real video generation is disabled');
+    let route;
+    try {
+      route = await resolveVideoRoute(client);
+    } catch (err) {
+      await finalizeFailedVideoTask(
+        client, task, `route unresolved: ${videoTaskErrorDetail(err)}`, 'route_error',
+        actor.roles, actor.id, via,
+      );
+      const updated = await client.query<VideoTaskRow>(
+        `SELECT ${VIDEO_TASK_COLUMNS} FROM video_generation_tasks WHERE task_id = $1`, [taskId],
+      );
+      await client.query('COMMIT');
+      return videoTaskView(updated.rows[0]!);
+    }
+    try {
+      const result = await pollVideoTask({
+        provider: route.provider, model_code: route.model_code, api_key: route.api_key,
+        base_url: route.base_url, video_id: task.vendor_video_id ?? '',
+        ...(options.videoFetch ? { fetchImpl: options.videoFetch } : {}),
+      });
+      const polls = task.polls + 1;
+      if (!result.done) {
+        await client.query(
+          `UPDATE video_generation_tasks
+              SET polls = $2, last_polled_at = now(), error = NULL, updated_at = now()
+            WHERE task_id = $1`,
+          [taskId, polls],
+        );
+      } else if (result.succeeded) {
+        await client.query(
+          `UPDATE video_generation_tasks
+              SET status = 'completed', url = $2, error = NULL, polls = $3,
+                  last_polled_at = now(), finished_at = now(), updated_at = now()
+            WHERE task_id = $1`,
+          [taskId, result.url, polls],
+        );
+        await appendAudit(client, {
+          tenantId: task.tenant_id, actorId: actor.id, actorRoles: actor.roles, via,
+          action: 'video_task.completed', entityType: 'video_generation_task', entityId: taskId,
+          detail: { content_id: task.content_id, url: result.url, polls },
+        });
+      } else {
+        await client.query('UPDATE video_generation_tasks SET polls = $2, last_polled_at = now() WHERE task_id = $1', [taskId, polls]);
+        await finalizeFailedVideoTask(
+          client, task, result.error || `vendor status '${result.vendor_status}'`,
+          result.vendor_status, actor.roles, actor.id, via,
+        );
+      }
+    } catch (err) {
+      await client.query(
+        `UPDATE video_generation_tasks
+            SET polls = polls + 1, last_polled_at = now(), error = $2, updated_at = now()
+          WHERE task_id = $1`,
+        [taskId, videoTaskErrorDetail(err).slice(0, 1000)],
+      );
+    }
+    const updated = await client.query<VideoTaskRow>(
+      `SELECT ${VIDEO_TASK_COLUMNS} FROM video_generation_tasks WHERE task_id = $1`, [taskId],
+    );
+    await client.query('COMMIT');
+    return videoTaskView(updated.rows[0]!);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
