@@ -9,7 +9,10 @@ npm ci
 npm run typecheck
 npm test
 npm start  # tsx src/server.ts, PORT defaults to 8000
+npm run verify:t0b2  # 隔离 PG 临时库：baseline -> PWS/fixture -> assemble(final_id) -> content generate -> revise/edit/approve + 负向
 ```
+
+Tier 0 cutover: bind `PORT=3032` with PG16 + Redis; in-process `verify:t0b2` only needs PG16 (defaults to local `8701` admin DSN, override with `T0B2_ADMIN_DSN`; port override `T0B2_PORT`, default `3032`).
 
 Environment: `LOOM_DATABASE_DSN` (default `postgresql+asyncpg://loom:loom@localhost:8701/loom`),
 `LOOM_REDIS_DSN` (default `redis://localhost:8702/0`), `LOOM_STAFF_AUTH_ENABLED`,

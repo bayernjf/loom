@@ -5,6 +5,7 @@
 > 本段是本产品唯一活跃待办入口；详细背景见下方原有章节。完成一项改 `[x]`，并在“最近变更 / Recently shipped”留证据。
 > 最近同步：2026-12-24
 > 2026-12-24：**Python 后端迁移代码已收口** —— `backend-ts/` 覆盖 275/275 operations、73 个测试文件 / 186 passed、`scripts/verify.sh` 通过（`e3b2b75`）；Python `backend/` 保留不删、仅作参考/对照/回滚，后续只改 `backend-ts/`（详见 `docs/34`、`docs/36`）。
+> 2026-12-24：**T0-B2 Loom 接入底座本地验收通过** —— 新增 `backend-ts/scripts/verify_t0b2.ts`＋`npm run verify:t0b2`（隔离 PG 临时库：baseline → 最小 PWS/包/CCR fixture → `POST /api/fcw/assemble` 签发 `final_id` → `POST /api/content/generate`（review）→ 客户 revise → body edit → approve；负向含未认证 401、重复签发 409、Guard blocked 409 且无 final_id、revoked final 409、跨租户 401；`/metrics` 200、`hub-status` 如实 `configured:false`）；`PORT=3032 npm start`（PG16+Redis）`/healthz` 200、`/metrics` 200；`scripts/verify.sh` 全绿（73 files / 186 tests、OpenAPI 275/275、baseline sanity）。
 
 <!-- tier0:todos v1 -->
 | id | title | status | priority | owner | next | evidence | updated |
