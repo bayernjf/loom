@@ -96,16 +96,16 @@ describe('field plan and atom expand LLM invoke routes', () => {
               ($4, $2, $5, 'approved', TRUE, '[]'::jsonb, 1, 1, 'ops')`,
       [poolExpand, tenantId, psExpand, poolReached, psReached],
     );
-    for (const [poolId, dimensionId, fieldName] of [
-      [poolExpand, dim1, '维度一'], [poolExpand, dim2, '维度二'],
+    for (const [poolId, dimensionId, fieldName, sortOrder] of [
+      [poolExpand, dim1, '维度一', 1], [poolExpand, dim2, '维度二', 2],
     ] as const) {
       await pool.query(
         `INSERT INTO fp_dimensions
            (dimension_id, pool_id, field_name, role, source_route, confidence,
             source_ref, fid, definition, needs_detail, dup, status, sort_order)
          VALUES ($1, $2, $3, 'product_attribute', 'user_input', 0.9, 'synthetic', $4,
-                 '定义', FALSE, FALSE, 'selected', 1)`,
-        [dimensionId, poolId, fieldName, fidA],
+                 '定义', FALSE, FALSE, 'selected', $5)`,
+        [dimensionId, poolId, fieldName, fidA, sortOrder],
       );
     }
     await pool.query(
