@@ -12,7 +12,8 @@
     "build": "tsc --noEmit",
     "start": "tsx src/server.ts",
     "db:baseline": "tsx scripts/apply_baseline.ts",
-    "check:openapi": "tsx scripts/check_openapi_parity.ts"
+    "check:openapi": "tsx scripts/check_openapi_parity.ts",
+    "verify:t0b2": "tsx scripts/verify_t0b2.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.5",
