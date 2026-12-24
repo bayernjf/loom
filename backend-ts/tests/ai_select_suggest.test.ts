@@ -15,6 +15,7 @@ describe('ai select suggest route', () => {
   const modelId = randomUUID();
   const goals = [`za${suffix}`.slice(0, 10), `zb${suffix}`.slice(0, 10)];
   const scenes = ['PT-CONTENT-GOAL-PLAN', 'PT-STRUCT-MATCH', 'PT-TONE-STYLE', 'PT-CONTENT-GOAL-TAG'];
+  const oldRoutes = new Map<string, string>();
   let app: ReturnType<typeof buildApp>;
   const ops = { id: 'ops-ai-select', roles: ['operations'] };
   const customer = { id: 'cust-1', roles: [] };
@@ -46,10 +47,19 @@ describe('ai select suggest route', () => {
       [modelId, `synthetic-${suffix}`],
     );
     for (const scene of scenes) {
-      await pool.query(
-        'INSERT INTO ai_scene_routes (scene, model_id) VALUES ($1, $2)',
-        [scene, modelId],
+      const existing = await pool.query<{ model_id: string }>(
+        'SELECT model_id FROM ai_scene_routes WHERE scene = $1',
+        [scene],
       );
+      if (existing.rows[0]) {
+        oldRoutes.set(scene, existing.rows[0].model_id);
+        await pool.query('UPDATE ai_scene_routes SET model_id = $2 WHERE scene = $1', [scene, modelId]);
+      } else {
+        await pool.query(
+          'INSERT INTO ai_scene_routes (scene, model_id) VALUES ($1, $2)',
+          [scene, modelId],
+        );
+      }
     }
   });
 
@@ -62,7 +72,11 @@ describe('ai select suggest route', () => {
     await pool.query('DELETE FROM product_spaces WHERE product_space_id = $1', [psId]);
     await pool.query('DELETE FROM product_intake_applications WHERE intake_id = $1', [intakeId]);
     await pool.query('DELETE FROM content_goals WHERE code = ANY($1)', [goals]);
-    await pool.query('DELETE FROM ai_scene_routes WHERE scene = ANY($1)', [scenes]);
+    for (const scene of scenes) {
+      const previous = oldRoutes.get(scene);
+      if (previous) await pool.query('UPDATE ai_scene_routes SET model_id = $2 WHERE scene = $1', [scene, previous]);
+      else await pool.query('DELETE FROM ai_scene_routes WHERE scene = $1', [scene]);
+    }
     await pool.query('DELETE FROM ai_models WHERE model_id = $1', [modelId]);
     await pool.end();
   });
