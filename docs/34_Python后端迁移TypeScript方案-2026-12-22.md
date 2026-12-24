@@ -4,7 +4,8 @@
 > 范围：`loom/backend/` Python（FastAPI）→ TypeScript/Node；`frontend/`、`runtime/`、`eval/` 数据资产不重写。
 > 关联：姊妹方案见 atlas 仓 `docs/145-Python后端迁移TypeScript方案-2026-12-22.md`；配套 spike 实施方案见本仓 `docs/35_L0技术验证spike实施方案-2026-12-22.md`；组合级待办 `T0-PY` 见 bayjf 仓 `docs/tier0/handoff.md`。
 > 排序约束（owner 2026-12-22）：atlas / loom 完成去 Python 前**不得迭代其他任务**（含 Tier 0 第三部分 MVP 接入）；**Loom L0 → Atlas S0 是下一项工作**。本约束取代此前「排在第三部分 MVP 之后 / 不是第三部分前置条件 / 时机待拍板」的口径。
-> 决策原则：先兼容、后替换；冻结功能口径；一次一个垂直切片；共享数据库、单一写入方；**验收终点是彻底去 Python，「只迁读面」不是合法终点**。
+> 决策原则：先兼容、后替换；冻结功能口径；一次一个垂直切片；共享数据库、单一写入方；**验收终点是 `backend-ts` 独立承担运行与后续产品迭代，「只迁读面」不是合法终点**。
+> owner 决策（2026-12-24）：**Python 后端代码（`backend/`）保留不删（后续也不计划删除），作为参考、对照 oracle 与必要时回滚路径；Python 不再承担后续产品需求与功能迭代，后续新功能/修复/验收只改 `backend-ts/`。** 因此 L5 只切运行与 CI，不再要求删除 Python 源码。
 
 ## 1. 结论先行
 
