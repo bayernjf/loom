@@ -207,7 +207,7 @@ Loom：私域内容生产白名单平台（SaaS 后台）。核心是一条 **13
 - 不要改动 docs 中标注"待决策/待补"的文档状态，除非对应裁决已发生并在 02 追加 Q 记录。
 - 不要拿摘要/二手口径替代 docs 原文。
 - 不要删除或移动 docs 文档（唯一事实源，先改文档再谈其他）。
-- 不要提交 `.env`、密钥或任何凭证；仓库**已 git init**（分支 `dev`/`main`，origin 为 GitHub），提交规范见 [git-commit-message.md](git-commit-message.md)。
+- 不要提交 `.env`、密钥或任何凭证；仓库**已 git init**（分支 `dev`/`main`，origin 为 GitHub）。
 
 ## 全局文档与 Git 规范
 

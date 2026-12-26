@@ -19,7 +19,7 @@
 
 - 英文、祈使语气：`feat:` / `fix:` / `docs:` / `refactor:` / `test:` / `chore:`。
 - **原子提交**——一个逻辑变更一个 commit；`docs/` 与 readme 独立成 docs 提交；配置独立成 chore 提交。
-- 完整规范见 [git-commit-message.md](git-commit-message.md)。
+- 完整规范见 [GIT-CONVENTION](../bayjf/docs/GIT-CONVENTION.md)（远程兜底：[GitHub](https://github.com/bayernjf/bayjf/blob/dev/docs/GIT-CONVENTION.md)）。
 
 ## 分支与 PR
 
