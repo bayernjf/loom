@@ -248,4 +248,4 @@ loom/
 ## 约定（改这个仓库前必读）
 
 - **唯一事实源＝`docs/`**：任何变更先改对应文档、再落代码，新决策在 docs/02 追加 Q 编号；涉及展示层再同步渲染（docs/09）。两套口径（13 段链 vs 03-A~E 展示）并存不混用，冲突以 01 PRD 为准。其余治理规则见 [AGENTS.md](AGENTS.md) 与 docs/README 的治理节。
-- **提交规范**见 [git-commit-message.md](git-commit-message.md)；**AI 工作规范**见 [AGENTS.md](AGENTS.md)。
+- **Git 与提交规范**见 [GIT-CONVENTION](../bayjf/docs/GIT-CONVENTION.md)（远程兜底 [GitHub](https://github.com/bayernjf/bayjf/blob/dev/docs/GIT-CONVENTION.md)）；**AI 工作规范**见 [AGENTS.md](AGENTS.md)。

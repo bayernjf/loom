@@ -1,0 +1,50 @@
+{
+  "source": "openpyxl + app.core.effects.excel_io.normalize_cell",
+  "sheet_name": "backfill",
+  "header": [
+    "platform_post_id",
+    "captured_at",
+    "plays",
+    "likes",
+    "comments",
+    "shares",
+    "inquiries",
+    "conversions",
+    "read_rate"
+  ],
+  "normalized_rows": [
+    [
+      "platform_post_id",
+      "captured_at",
+      "plays",
+      "likes",
+      "comments",
+      "shares",
+      "inquiries",
+      "conversions",
+      "read_rate"
+    ],
+    [
+      "post-1",
+      "2026-09-20T12:00:00+08:00",
+      "100",
+      "20",
+      "100",
+      "true",
+      "",
+      "1",
+      "0.12"
+    ],
+    [
+      "post-2",
+      "2026-09-20T12:00:00",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ]
+  ]
+}
